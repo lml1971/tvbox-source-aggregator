@@ -1,7 +1,7 @@
 // 聚合流程编排
 
 import type { Storage } from './storage/interface';
-import type { AppConfig, SourceEntry, SourcedConfig, MacCMSSourceEntry, SourceFetchResult, SourceHealthRecord, AggregationLog, AggLogFailedSource, AggLogSiteChange, TVBoxSite } from './core/types';
+import type { AppConfig, SourceEntry, SourcedConfig, MacCMSSourceEntry, SourceFetchResult, SourceHealthRecord, AggregationLog, AggLogFailedSource, AggLogSiteChange, TVBoxSite, LiveSourceEntry, TVBoxLive, TVBoxLiveGroup } from './core/types';
 import { fetchConfigs } from './core/fetcher';
 import { mergeConfigs, cleanLocalRefs, cleanEmptyEntries } from './core/merger';
 import { batchSiteSpeedTest, appendSpeedToName, filterUnreachableSites, type SiteProbeResult } from './core/speedtest';
@@ -19,7 +19,7 @@ import { loadCredentials } from './core/credential-store';
 import { loadCredentialPolicy } from './core/credential-store';
 import { injectCredentials } from './core/credential-injector';
 import { loadGroupOrder, applyGroupOrder } from './core/group-order';
-import { deduplicateSimilarNames } from './core/dedup';
+import { deduplicateSimilarNames, normalizeUrl } from './core/dedup';
 import { logger } from './core/logger';
 import type { NameTransformConfig, EdgeProxyConfig } from './core/types';
 
@@ -362,88 +362,160 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     logger.info('aggregation', 'Step 6.2: Similar-name dedup disabled, skipping');
   }
 
-  // Step 6.5: 直播源频道级合并（方案 D+）
-  // 收集所有 m3u/txt URL（配置源合来的 FongMi 格式 lives + admin 手动源）
-  // → 下载 → 解析 → 按频道名合并 urls → 输出 TVBoxLiveGroup[]
-  // CF Worker 免费版 50 子请求上限，Step 6.5 要再下载 N 个 m3u 会爆，整段跳过
-  // CF 部署保留 FongMi 格式，lives[0] 崩溃风险保留；建议 CF 用户切 Docker
-  // 直播禁用开关
+  // Step 6.3: 过滤网盘/公众号等非点播源
+  if (merged.sites && merged.sites.length > 0) {
+    const cloudKeywords = ['网盘', '云盘', '公众号', '阿里云盘', '百度网盘', '夸克', '115', 'MyPan', 'YpanSo', 'BpanSo', 'Duopan', 'PanConfig', 'Push', '盘她', '盘他', '盘搜', '云盘配置'];
+    const beforeCount = merged.sites.length;
+    merged.sites = merged.sites.filter((site) => {
+      const name = site.name || '';
+      const key = site.key || '';
+      const api = site.api || '';
+      const combined = `${name}${key}${api}`;
+      return !cloudKeywords.some((kw) => combined.includes(kw));
+    });
+    const removedCount = beforeCount - merged.sites.length;
+    if (removedCount > 0) {
+      logger.infoFields('aggregation', 'Step 6.3: filtered cloud/pan sites', { removed: removedCount, remaining: merged.sites.length });
+    }
+  }
+
+  // Step 6.5: 直播源频道级合并
   const liveDisabledRaw = await storage.get(KV_LIVE_DISABLED);
   const liveDisabled = liveDisabledRaw === 'true';
 
   if (liveDisabled) {
     logger.info('aggregation', 'Step 6.5: Live disabled, skipping');
     merged.lives = [];
-  } else if (config.workerBaseUrl) {
-    logger.info('aggregation', 'Step 6.5: Skipped on CF (subrequest limit, use Docker for channel merging)');
   } else {
-  logger.info('aggregation', 'Step 6.5: Channel-level live merging...');
-  {
-    const liveInputs: LiveSourceInput[] = [];
-
-    // 配置源合并来的 lives（FongMi 格式）
-    for (const l of (merged.lives || []) as Array<{ name?: string; url?: string; api?: string; ua?: string; header?: Record<string, string>; group?: string }>) {
-      // 跳过已经是 Native 格式的（含 group 字段无 url）
-      if (l.group && !l.url && !l.api) continue;
-      const u = l.url || l.api;
-      if (!u || !/^https?:\/\//i.test(u)) continue;
-      if (u.includes('127.0.0.1') || u.includes('localhost')) continue;
-      liveInputs.push({
-        name: l.name || 'source',
-        url: u,
-        ua: l.ua,
-        header: l.header,
-      });
-    }
-
-    // admin 手动源
+    // 始终从 KV 读取手动添加的直播源
     const liveRaw = await storage.get(KV_LIVE_SOURCES);
-    if (liveRaw) {
-      try {
-        const manual: Array<{ name: string; url: string }> = JSON.parse(liveRaw);
-        for (const m of manual) {
-          if (!m.url || !/^https?:\/\//i.test(m.url)) continue;
-          if (m.url.includes('127.0.0.1') || m.url.includes('localhost')) continue;
-          liveInputs.push({ name: m.name || 'manual', url: m.url });
+    const manualLiveSources: LiveSourceEntry[] = liveRaw ? JSON.parse(liveRaw) : [];
+    logger.infoFields('aggregation', 'Step 6.5: loaded manual live sources', { count: manualLiveSources.length });
+
+    if (config.workerBaseUrl) {
+      // CF Worker 模式：保留 FongMi 格式，手动源加入 lives 数组
+      // /live-config 端点会实时下载并解析这些 URL
+      const existingLives = (merged.lives || []) as TVBoxLive[];
+      const seenUrls = new Set<string>();
+      for (const l of existingLives) {
+        const u = l.url || l.api || '';
+        if (u) seenUrls.add(normalizeUrl(u));
+      }
+
+      for (const m of manualLiveSources) {
+        const url = m.url;
+        if (!url || !/^https?:\/\//i.test(url)) continue;
+        const normUrl = normalizeUrl(url);
+        if (seenUrls.has(normUrl)) continue;
+        seenUrls.add(normUrl);
+
+        if (m.direct) {
+          // 直链流：单频道 URL，作为 Native 格式组加入
+          existingLives.push({
+            name: m.name,
+            group: m.name,
+            channels: [{ name: m.name, urls: [url] }],
+          });
+        } else {
+          // m3u/txt 文件 URL：FongMi 格式
+          existingLives.push({
+            name: m.name,
+            type: 0,
+            url,
+            ua: m.ua,
+            header: m.header,
+            epg: m.epg,
+          });
         }
-      } catch {
-        /* ignore */
       }
-    }
-
-    // URL 去重
-    const seen = new Set<string>();
-    const uniqueInputs = liveInputs.filter((i) => {
-      if (seen.has(i.url)) return false;
-      seen.add(i.url);
-      return true;
-    });
-
-    if (uniqueInputs.length === 0) {
-      logger.info('aggregation', 'Step 6.5: No live sources to merge');
-      merged.lives = [];
+      merged.lives = existingLives;
+      logger.infoFields('aggregation', 'Step 6.5: CF mode - lives assembled', { count: merged.lives.length });
     } else {
-      const liveMergeMode = (await storage.get(KV_LIVE_MERGE_MODE)) || 'separated';
-      logger.infoFields('aggregation', 'Step 6.5: live-sources', { unique: uniqueInputs.length, mode: liveMergeMode });
+      // 本地模式：频道级合并
+      logger.info('aggregation', 'Step 6.5: Channel-level live merging...');
+      const liveInputs: LiveSourceInput[] = [];
 
-      let mergeResult;
-      if (liveMergeMode === 'separated') {
-        mergeResult = await separatedMergeLives(uniqueInputs, config.fetchTimeoutMs);
-      } else {
-        const channelSpeedMap = await loadChannelSpeedMap(storage);
-        mergeResult = await mergeLivesToNative(uniqueInputs, config.fetchTimeoutMs, channelSpeedMap);
+      // 配置源合并来的 lives（FongMi 格式）
+      for (const l of (merged.lives || []) as Array<{ name?: string; url?: string; api?: string; ua?: string; header?: Record<string, string>; group?: string }>) {
+        if (l.group && !l.url && !l.api) continue;
+        const u = l.url || l.api;
+        if (!u || !/^https?:\/\//i.test(u)) continue;
+        if (u.includes('127.0.0.1') || u.includes('localhost')) continue;
+        liveInputs.push({
+          name: l.name || 'source',
+          url: u,
+          ua: l.ua,
+          header: l.header,
+        });
       }
-      merged.lives = mergeResult.groups;
 
-      // 保存合并树供 channel-probe 使用
-      await storage.put(KV_CHANNEL_MERGED_TREE, JSON.stringify(mergeResult.groups));
+      // 手动源
+      for (const m of manualLiveSources) {
+        const url = m.url;
+        if (!url || !/^https?:\/\//i.test(url)) continue;
+        if (url.includes('127.0.0.1') || url.includes('localhost')) continue;
+        if (m.direct) continue; // 直链流在 CF 模式处理，本地模式跳过
+        liveInputs.push({
+          name: m.name || 'manual',
+          url,
+          ua: m.ua,
+          header: m.header,
+        });
+      }
 
-      logger.infoFields('aggregation', 'live-merge-done', {
-        downloaded: mergeResult.sourcesDownloaded, total: uniqueInputs.length,
-        groups: mergeResult.groups.length, channels: mergeResult.totalChannels, urls: mergeResult.totalUrls,
+      // URL 去重（规范化）
+      const seen = new Set<string>();
+      const uniqueInputs = liveInputs.filter((i) => {
+        const norm = normalizeUrl(i.url);
+        if (seen.has(norm)) return false;
+        seen.add(norm);
+        return true;
       });
+
+      if (uniqueInputs.length === 0) {
+        // 即使没有可合并的 URL，也加入直链流
+        const directGroups: TVBoxLiveGroup[] = [];
+        for (const m of manualLiveSources) {
+          if (m.direct && m.url && /^https?:\/\//i.test(m.url)) {
+            directGroups.push({
+              group: m.name,
+              channels: [{ name: m.name, urls: [m.url] }],
+            });
+          }
+        }
+        merged.lives = directGroups.length > 0 ? directGroups as unknown as TVBoxLive[] : [];
+        logger.info('aggregation', 'Step 6.5: No m3u/txt live sources, direct streams only');
+      } else {
+        const liveMergeMode = (await storage.get(KV_LIVE_MERGE_MODE)) || 'separated';
+        logger.infoFields('aggregation', 'Step 6.5: live-sources', { unique: uniqueInputs.length, mode: liveMergeMode });
+
+        let mergeResult;
+        if (liveMergeMode === 'separated') {
+          mergeResult = await separatedMergeLives(uniqueInputs, config.fetchTimeoutMs);
+        } else {
+          const channelSpeedMap = await loadChannelSpeedMap(storage);
+          mergeResult = await mergeLivesToNative(uniqueInputs, config.fetchTimeoutMs, channelSpeedMap);
+        }
+        merged.lives = mergeResult.groups as unknown as TVBoxLive[];
+
+        // 直链流追加到合并结果
+        for (const m of manualLiveSources) {
+          if (m.direct && m.url && /^https?:\/\//i.test(m.url)) {
+            (merged.lives as TVBoxLive[]).push({
+              group: m.name,
+              channels: [{ name: m.name, urls: [m.url] }],
+            } as unknown as TVBoxLive);
+          }
+        }
+
+        await storage.put(KV_CHANNEL_MERGED_TREE, JSON.stringify(mergeResult.groups));
+
+        logger.infoFields('aggregation', 'live-merge-done', {
+          downloaded: mergeResult.sourcesDownloaded, total: uniqueInputs.length,
+          groups: mergeResult.groups.length, channels: mergeResult.totalChannels, urls: mergeResult.totalUrls,
+        });
+      }
     }
-  }
   }
 
   // Step 6.8: 自定义分组排序

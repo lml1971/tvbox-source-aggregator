@@ -7,6 +7,7 @@ import type {
   ChannelSpeedMap,
 } from './types';
 import { TVBOX_UA, BROWSER_UA } from './config';
+import { normalizeUrl } from './dedup';
 
 // ─── 输入条目 ──────────────────────────────────────────
 
@@ -466,7 +467,8 @@ export async function separatedMergeLives(
         const channels = groupMap.get(grp)!;
         if (!channels.has(e.name)) channels.set(e.name, []);
         const urls = channels.get(e.name)!;
-        if (!urls.includes(e.url)) urls.push(e.url);
+        const normUrl = normalizeUrl(e.url);
+        if (!urls.some(u => normalizeUrl(u) === normUrl)) urls.push(e.url);
       }
 
       // 用「源名」前缀拼接 group 名
@@ -554,7 +556,8 @@ export async function fetchAndParseLiveUrls(
     const channels = groupMap.get(grp)!;
     if (!channels.has(e.name)) channels.set(e.name, []);
     const urls = channels.get(e.name)!;
-    if (!urls.includes(e.url)) urls.push(e.url);
+    const normUrl = normalizeUrl(e.url);
+    if (!urls.some(u => normalizeUrl(u) === normUrl)) urls.push(e.url);
   }
 
   const groups: TVBoxLiveGroup[] = [];

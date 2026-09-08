@@ -8,6 +8,7 @@ import { getRequestBaseUrl, applyBaseUrlPlaceholder, assertHostAllowed } from '.
 import { logger } from './core/logger';
 import { loadGroupOrder, saveGroupOrder } from './core/group-order';
 import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './core/fetcher';
+import { normalizeUrl } from './core/dedup';
 import { decodeConfigResponse } from './core/decoder';
 import { validateMacCMS } from './core/maccms';
 import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls } from './core/jar-proxy';
@@ -149,30 +150,9 @@ export function createApp(deps: AppDeps): Hono {
 
     try {
       const full = JSON.parse(cached);
-      const lives = full.lives || [];
+      const lives: unknown[] = full.lives || [];
 
-      // FongMi 格式（type/url/api 指针）：实时下载并解析为 txt 格式
-      if (!isNativeLiveGroups(lives)) {
-        const liveUrls: Array<{ name: string; url: string; header?: Record<string, string> }> = [];
-        for (const entry of lives) {
-          const url = entry.url || entry.api;
-          if (url && typeof url === 'string') {
-            liveUrls.push({ name: entry.name || url, url, header: entry.header });
-          }
-        }
-        if (liveUrls.length > 0) {
-          try {
-            const groups = await fetchAndParseLiveUrls(liveUrls, 8000);
-            if (groups.length > 0) {
-              return c.body(formatLiveGroupsAsTxt(groups), 200, {
-                'Content-Type': 'text/plain; charset=utf-8',
-                'Cache-Control': 'public, max-age=1800',
-                'Access-Control-Allow-Origin': '*',
-              });
-            }
-          } catch { /* fall through to JSON fallback */ }
-        }
-        // 无法解析时返回空 txt
+      if (lives.length === 0) {
         return c.body('', 200, {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'public, max-age=300',
@@ -180,9 +160,46 @@ export function createApp(deps: AppDeps): Hono {
         });
       }
 
-      return c.body(formatLiveGroupsAsTxt(lives), 200, {
+      // 分离 Native 格式（group+channels）和 FongMi 格式（url/api 指针）
+      const nativeGroups: TVBoxLiveGroup[] = [];
+      const fongmiUrls: Array<{ name: string; url: string; header?: Record<string, string> }> = [];
+
+      for (const entry of lives) {
+        if (!entry || typeof entry !== 'object') continue;
+        const e = entry as { group?: unknown; channels?: unknown; url?: unknown; api?: unknown; name?: unknown; header?: Record<string, string> };
+
+        if (typeof e.group === 'string' && Array.isArray(e.channels)) {
+          // Native 格式
+          nativeGroups.push(e as unknown as TVBoxLiveGroup);
+        } else {
+          // FongMi 格式
+          const url = (e.url || e.api) as string;
+          if (url && typeof url === 'string') {
+            fongmiUrls.push({ name: (e.name as string) || url, url, header: e.header });
+          }
+        }
+      }
+
+      // 如果有 FongMi 格式 URL，实时下载并解析
+      if (fongmiUrls.length > 0) {
+        try {
+          const fetchedGroups = await fetchAndParseLiveUrls(fongmiUrls, 8000);
+          nativeGroups.push(...fetchedGroups);
+        } catch { /* fall through */ }
+      }
+
+      if (nativeGroups.length > 0) {
+        return c.body(formatLiveGroupsAsTxt(nativeGroups), 200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=1800',
+          'Access-Control-Allow-Origin': '*',
+        });
+      }
+
+      // 无法解析时返回空 txt
+      return c.body('', 200, {
         'Content-Type': 'text/plain; charset=utf-8',
-        'Cache-Control': 'public, max-age=1800',
+        'Cache-Control': 'public, max-age=300',
         'Access-Control-Allow-Origin': '*',
       });
     } catch {
@@ -1191,15 +1208,20 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    let body: { name?: string; url?: string };
+    let body: { name?: string; url?: string; ua?: string; epg?: string; direct?: boolean };
     try {
       body = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
 
-    const url = body.url?.trim();
+    let url = body.url?.trim() || '';
     if (!url) return c.json({ error: 'URL is required' }, 400);
+
+    // 自动补全协议
+    if (!/^https?:\/\//i.test(url)) {
+      url = `http://${url}`;
+    }
 
     try {
       new URL(url);
@@ -1207,15 +1229,25 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Invalid URL format' }, 400);
     }
 
-    const name = body.name?.trim() || '';
+    const name = body.name?.trim() || (() => {
+      try { return new URL(url).hostname; } catch { return 'live'; }
+    })();
+
     const raw = await storage.get(KV_LIVE_SOURCES);
     const entries: LiveSourceEntry[] = raw ? JSON.parse(raw) : [];
 
-    if (entries.some((e) => e.url === url)) {
+    // 规范化 URL 去重
+    const normUrl = normalizeUrl(url);
+    if (entries.some((e) => normalizeUrl(e.url) === normUrl)) {
       return c.json({ error: 'Live source already exists' }, 409);
     }
 
-    entries.push({ name, url });
+    const entry: LiveSourceEntry = { name, url };
+    if (body.ua) entry.ua = body.ua;
+    if (body.epg) entry.epg = body.epg;
+    if (body.direct) entry.direct = true;
+
+    entries.push(entry);
     await storage.put(KV_LIVE_SOURCES, JSON.stringify(entries));
 
     return c.json({ success: true });
@@ -1238,7 +1270,8 @@ export function createApp(deps: AppDeps): Hono {
 
     const raw = await storage.get(KV_LIVE_SOURCES);
     const entries: LiveSourceEntry[] = raw ? JSON.parse(raw) : [];
-    const filtered = entries.filter((e) => e.url !== url);
+    const normUrl = normalizeUrl(url);
+    const filtered = entries.filter((e) => normalizeUrl(e.url) !== normUrl);
     await storage.put(KV_LIVE_SOURCES, JSON.stringify(filtered));
 
     return c.json({ success: true });

@@ -93,6 +93,10 @@ export interface MacCMSSourceEntry {
 export interface LiveSourceEntry {
   name: string;
   url: string;
+  ua?: string;
+  header?: Record<string, string>;
+  epg?: string;
+  direct?: boolean;
 }
 
 // 源条目

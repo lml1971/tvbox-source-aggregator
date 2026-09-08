@@ -3,36 +3,53 @@
 import type { TVBoxSite, TVBoxParse, TVBoxLive, TVBoxDoh, TVBoxRule } from './types';
 
 /**
+ * URL 规范化：统一协议/host 小写、去默认端口、去尾部斜杠、去 fragment
+ */
+export function normalizeUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    let normalized = `${u.protocol.toLowerCase()}://${u.hostname.toLowerCase()}`;
+    if (u.port && !((u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80'))) {
+      normalized += `:${u.port}`;
+    }
+    normalized += u.pathname.replace(/\/+$/, '') || '/';
+    if (u.search) normalized += u.search;
+    return normalized;
+  } catch {
+    return url.trim().replace(/\/+$/, '');
+  }
+}
+
+/**
  * 站点去重
  * 去重键: key + api（所有类型统一，JAR 差异不作为区分维度）
  * 冲突: key 相同但 api 不同 → key 加来源后缀
  */
 export function deduplicateSites(sites: TVBoxSite[]): TVBoxSite[] {
-  const keyMap = new Map<string, TVBoxSite>(); // key → first site
-  const dedupKey = (site: TVBoxSite): string => {
-    return `${site.key}|${site.api}`;
-  };
+  const keyMap = new Map<string, TVBoxSite>();
+  const dedupKey = (site: TVBoxSite): string => `${site.key}|${site.api}`;
 
   const result: TVBoxSite[] = [];
   const seen = new Set<string>();
-  const usedKeys = new Map<string, number>(); // key → count, for suffix
+  const seenApiUrl = new Set<string>();
+  const usedKeys = new Map<string, number>();
 
   for (const site of sites) {
     const dk = dedupKey(site);
     if (seen.has(dk)) continue;
     seen.add(dk);
 
-    // 处理 key 冲突：同 key 不同内容
+    const normApi = normalizeUrl(site.api);
+    if (seenApiUrl.has(normApi)) continue;
+    seenApiUrl.add(normApi);
+
     if (keyMap.has(site.key)) {
       const existing = keyMap.get(site.key)!;
       if (dedupKey(existing) !== dk) {
-        // key 冲突，加后缀
         const count = (usedKeys.get(site.key) || 1) + 1;
         usedKeys.set(site.key, count);
         site.key = `${site.key}_${count}`;
-        if (site.name) {
-          site.name = `${site.name}(${count})`;
-        }
+        if (site.name) site.name = `${site.name}(${count})`;
       }
     } else {
       keyMap.set(site.key, site);
@@ -47,13 +64,13 @@ export function deduplicateSites(sites: TVBoxSite[]): TVBoxSite[] {
 
 /**
  * 解析器去重 (url + type)
- * 按 url+type 去重而非 name+url，同一 URL 不同 name 视为同一解析
- * 保留 type 维度防止嗅探(0)和 JSON(1)解析被误合并
+ * 按 url+type 去重，同一 URL 不同 name 视为同一解析
  */
 export function deduplicateParses(parses: TVBoxParse[]): TVBoxParse[] {
   const seen = new Set<string>();
   return parses.filter((parse) => {
-    const key = `${parse.url}|${parse.type ?? 0}`;
+    const normUrl = normalizeUrl(parse.url);
+    const key = `${normUrl}|${parse.type ?? 0}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -61,15 +78,16 @@ export function deduplicateParses(parses: TVBoxParse[]): TVBoxParse[] {
 }
 
 /**
- * 直播源去重 (url)
+ * 直播源去重 (url，规范化后比较)
  */
 export function deduplicateLives(lives: TVBoxLive[]): TVBoxLive[] {
   const seen = new Set<string>();
   return lives.filter((live) => {
     const url = live.url || live.api || '';
-    if (!url) return true; // 无 URL 的保留
-    if (seen.has(url)) return false;
-    seen.add(url);
+    if (!url) return true;
+    const normUrl = normalizeUrl(url);
+    if (seen.has(normUrl)) return false;
+    seen.add(normUrl);
     return true;
   });
 }
