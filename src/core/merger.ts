@@ -204,7 +204,7 @@ export function cleanEmptyEntries(config: TVBoxConfig): TVBoxConfig {
 
   const sites = (config.sites || []).filter(s => s.key && s.api);
   const parses = (config.parses || []).filter(p => p.name && p.url);
-  const lives = (config.lives || []).filter(l => (l.url || l.api));
+  const lives = (config.lives || []).filter(l => (l.url || l.api || (l.group && l.channels)));
   const doh = (config.doh || []).filter(d => d.name && d.url);
 
   const removed =

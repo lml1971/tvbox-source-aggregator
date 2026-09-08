@@ -364,7 +364,7 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
 
   // Step 6.3: 过滤网盘/公众号等非点播源
   if (merged.sites && merged.sites.length > 0) {
-    const cloudKeywords = ['网盘', '云盘', '公众号', '阿里云盘', '百度网盘', '夸克', '115', 'MyPan', 'YpanSo', 'BpanSo', 'Duopan', 'PanConfig', 'Push', '盘她', '盘他', '盘搜', '云盘配置'];
+    const cloudKeywords = ['网盘', '云盘', '公众号', '阿里云盘', '百度网盘', '夸克', '115', 'MyPan', 'YpanSo', 'BpanSo', 'Duopan', 'PanConfig', 'Push', '盘她', '盘他', '盘搜', '盘搜索', 'pansou', 'pansoso', '搜索网盘', '网盘搜索', '云盘配置', 'Cloud-drive', 'MyDrive', 'csp_Push', 'csp_PanConfig', 'csp_MyPan', 'csp_Duopan', 'csp_YpanSo', 'csp_BpanSo', 'csp_KkSs'];
     const beforeCount = merged.sites.length;
     merged.sites = merged.sites.filter((site) => {
       const name = site.name || '';
