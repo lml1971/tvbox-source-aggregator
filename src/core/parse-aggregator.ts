@@ -49,9 +49,10 @@ export async function batchParseProbe(
     while (cursor < queue.length && Date.now() < deadline) {
       const parse = queue[cursor++];
       const key = parseProbeKey(parse);
-      let result = await probeParse(parse.url, timeoutMs, TVBOX_UA, (parse.type ?? 0) === 0);
+      const allowHtml = (parse.type ?? 0) === 0 || parse.type === 4;
+      let result = await probeParse(parse.url, timeoutMs, TVBOX_UA, allowHtml);
       if (result.status === 'invalid') {
-        result = await probeParse(parse.url, timeoutMs, BROWSER_UA, (parse.type ?? 0) === 0);
+        result = await probeParse(parse.url, timeoutMs, BROWSER_UA, allowHtml);
       }
       probeMap.set(key, { key, ...result });
     }
@@ -116,7 +117,9 @@ async function probeParse(
 
 function classifyParseResponse(body: string, allowHtml: boolean): ParseProbeResult['quality'] | undefined {
   if (!body || body.length < 2) return undefined;
-  if (/^<!doctype\s+html|^<html[\s>]/i.test(body)) return allowHtml ? 'responsive' : undefined;
+  if (/^<(?:!doctype|html|head|body|meta|title|script|div|!--)/i.test(body)) {
+    return allowHtml ? 'responsive' : undefined;
+  }
   if (/^(?:https?:)?\/\/\S+$/i.test(body)) return 'playable';
 
   let data: unknown;
@@ -144,7 +147,7 @@ function classifyParseResponse(body: string, allowHtml: boolean): ParseProbeResu
 function containsPlayableUrl(value: unknown, depth: number): boolean {
   if (depth > 3 || !value || typeof value !== 'object') return false;
   for (const [key, item] of Object.entries(value)) {
-    if (['url', 'playurl', 'play_url', 'play'].includes(key.toLowerCase()) && typeof item === 'string') {
+    if (['url', 'playurl', 'play_url', 'play', 'data'].includes(key.toLowerCase()) && typeof item === 'string') {
       if (/^(?:https?:)?\/\/\S+/i.test(item.trim())) return true;
     }
     if (item && typeof item === 'object' && containsPlayableUrl(item, depth + 1)) return true;

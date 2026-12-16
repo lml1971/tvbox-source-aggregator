@@ -1,6 +1,6 @@
 // 站点级合并引擎
 
-import type { TVBoxConfig, TVBoxSite, TVBoxParse, SourcedConfig } from './types';
+import type { TVBoxConfig, TVBoxSite, TVBoxParse, SourcedConfig, TVBoxIJKGroup, TVBoxHeaderRule, TVBoxM3U8AdsRule } from './types';
 import { normalizeConfig, extractSpiderJarUrl } from './parser';
 import {
   deduplicateSites,
@@ -47,6 +47,10 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
   const allDoh: TVBoxConfig['doh'] = [];
   const allAds: string[] = [];
   const allFlags: string[] = [];
+  const allIjk: TVBoxIJKGroup[] = [];
+  const allHeaders: TVBoxHeaderRule[] = [];
+  const allProxy: string[] = [];
+  const allM3U8Ads: TVBoxM3U8AdsRule[] = [];
 
   for (const sourced of normalized) {
     const config = sourced.config;
@@ -89,6 +93,10 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
     if (config.doh) allDoh.push(...config.doh);
     if (config.ads) allAds.push(...config.ads);
     if (config.flags) allFlags.push(...config.flags);
+    if (config.ijk) allIjk.push(...config.ijk);
+    if (config.headers) allHeaders.push(...config.headers);
+    if (config.proxy) allProxy.push(...config.proxy);
+    if (config.m3u8ads) allM3U8Ads.push(...config.m3u8ads);
   }
 
   // 用 dedupKey(key|api) 建来源映射（dedup 可能改 key 但不改 api）
@@ -132,6 +140,10 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
     doh: deduplicateDoh(allDoh || []),
     ads: deduplicateStrings(allAds),
     flags: deduplicateStrings(allFlags),
+    ijk: mergeIjkGroups(allIjk),
+    headers: mergeHeaderRules(allHeaders),
+    proxy: mergeProxyHosts(allProxy),
+    m3u8ads: mergeM3U8AdsRules(allM3U8Ads),
     spider: globalSpiderFull || globalSpider || undefined,
   };
 
@@ -146,6 +158,80 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
   );
 
   return { config: merged, siteSourceMap, parseSourceMap, liveSourceMap, parseCandidates: allParses };
+}
+
+function mergeIjkGroups(groups: TVBoxIJKGroup[]): TVBoxIJKGroup[] {
+  const merged = new Map<string, TVBoxIJKGroup>();
+  for (const group of groups) {
+    const key = group.group || '';
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...group, options: deduplicateObjects(group.options || []) });
+      continue;
+    }
+    existing.options = deduplicateObjects([...(existing.options || []), ...(group.options || [])]);
+  }
+  return [...merged.values()];
+}
+
+function mergeHeaderRules(rules: TVBoxHeaderRule[]): TVBoxHeaderRule[] {
+  const merged = new Map<string, TVBoxHeaderRule>();
+  let anonymous = 0;
+  for (const rule of rules) {
+    const key = rule.host?.trim().toLowerCase() || `__anonymous_${anonymous++}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...rule, header: { ...(rule.header || {}) } });
+      continue;
+    }
+    merged.set(key, {
+      ...rule,
+      ...existing,
+      header: { ...(rule.header || {}), ...(existing.header || {}) },
+    });
+  }
+  return [...merged.values()];
+}
+
+function mergeProxyHosts(hosts: string[]): string[] {
+  const seen = new Set<string>();
+  return hosts.map(host => host.trim()).filter((host) => {
+    const key = host.toLowerCase();
+    if (!host || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function mergeM3U8AdsRules(rules: TVBoxM3U8AdsRule[]): TVBoxM3U8AdsRule[] {
+  const merged = new Map<string, TVBoxM3U8AdsRule>();
+  let anonymous = 0;
+  for (const rule of rules) {
+    const key = rule.name || (rule.hosts || []).slice().sort().join(',') || `__anonymous_${anonymous++}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, {
+        ...rule,
+        hosts: deduplicateStrings(rule.hosts || []),
+        rules: deduplicateStrings(rule.rules || []),
+      });
+      continue;
+    }
+    existing.hosts = deduplicateStrings([...(existing.hosts || []), ...(rule.hosts || [])]);
+    existing.rules = deduplicateStrings([...(existing.rules || []), ...(rule.rules || [])]);
+  }
+  return [...merged.values()];
+}
+
+function deduplicateObjects<T extends Record<string, unknown>>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const key = JSON.stringify(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**

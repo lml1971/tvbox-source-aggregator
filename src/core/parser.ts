@@ -1,6 +1,6 @@
 // 解析和规范化 TVBox JSON 配置
 
-import type { TVBoxConfig, TVBoxSite, TVBoxLive, SourcedConfig } from './types';
+import type { TVBoxConfig, TVBoxSite, TVBoxLive, SourcedConfig, TVBoxExt } from './types';
 
 const BUILTIN_PARSE_URLS: Record<string, string> = {
   parallel: 'Parallel',
@@ -8,6 +8,15 @@ const BUILTIN_PARSE_URLS: Record<string, string> = {
   web: 'Web',
   sniffer: 'Sniffer',
   super: 'Super',
+  demo: 'Demo',
+};
+
+const BUILTIN_PARSE_TYPES: Record<string, number> = {
+  parallel: 2,
+  sequence: 2,
+  web: 3,
+  demo: 3,
+  super: 4,
 };
 
 /**
@@ -22,9 +31,17 @@ export function normalizeConfig(sourced: SourcedConfig): SourcedConfig {
     config: {
       ...config,
       spider: normalizeSpider(config.spider, sourced.sourceUrl),
+      wallpaper: normalizeOptionalUrl(config.wallpaper, sourced.sourceUrl),
+      logo: normalizeOptionalUrl(config.logo, sourced.sourceUrl),
+      danmaku: normalizeOptionalUrl(config.danmaku, sourced.sourceUrl),
+      pic: normalizeOptionalUrl(config.pic, sourced.sourceUrl),
       sites: normalizeSites(Array.isArray(config.sites) ? config.sites : [], config.spider, sourced.sourceUrl),
       parses: normalizeParses(config.parses, sourced.sourceUrl),
       lives: normalizeLives(Array.isArray(config.lives) ? config.lives : [], sourced.sourceUrl),
+      ijk: Array.isArray(config.ijk) ? config.ijk.filter(group => group && typeof group === 'object') : [],
+      headers: Array.isArray(config.headers) ? config.headers.filter(rule => rule && typeof rule === 'object') : [],
+      proxy: Array.isArray(config.proxy) ? config.proxy.filter((host): host is string => typeof host === 'string' && !!host.trim()) : [],
+      m3u8ads: Array.isArray(config.m3u8ads) ? config.m3u8ads.filter(rule => rule && typeof rule === 'object') : [],
       hosts: Array.isArray(config.hosts) ? config.hosts.filter((v): v is string => typeof v === 'string') : [],
       rules: Array.isArray(config.rules) ? config.rules.filter(rule => rule && typeof rule === 'object') : [],
       doh: Array.isArray(config.doh) ? config.doh.filter(doh => doh && typeof doh === 'object') : [],
@@ -42,6 +59,16 @@ function normalizeSpider(spider: string | undefined, sourceUrl: string): string 
   return resolveUrl(spider, sourceUrl);
 }
 
+function normalizeOptionalUrl(value: string | undefined, sourceUrl: string): string | undefined {
+  return typeof value === 'string' && value ? resolveUrl(value, sourceUrl) : undefined;
+}
+
+function finiteNumber(value: unknown, fallback?: number): number | undefined {
+  if (value === '' || value === null || value === undefined) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 /**
  * 规范化站点列表
  * - 确保必填字段存在
@@ -56,21 +83,23 @@ function normalizeSites(
   return sites
     .filter((site) => site && typeof site === 'object' && typeof site.key === 'string' && typeof site.api === 'string' && site.key && site.api)
     .map((site) => {
+      const siteType = finiteNumber(site.type, 0) ?? 0;
       const normalized: TVBoxSite = {
         ...site,
+        type: siteType,
         name: site.name || site.key,
-        searchable: site.searchable ?? 1,
-        quickSearch: site.quickSearch ?? 1,
-        filterable: site.filterable ?? 1,
+        searchable: finiteNumber(site.searchable, 1),
+        quickSearch: finiteNumber(site.quickSearch, 1),
+        filterable: finiteNumber(site.filterable, 1),
+        changeable: finiteNumber(site.changeable),
+        indexs: finiteNumber(site.indexs),
+        playerType: finiteNumber(site.playerType),
+        timeout: finiteNumber(site.timeout),
+        hide: finiteNumber(site.hide),
       };
 
-      // type 0/1: 规范化 api URL
-      if (site.type === 0 || site.type === 1) {
-        normalized.api = resolveUrl(site.api, sourceUrl);
-      }
-
-      // type 3: api 是 URL（非 csp_/py_/js_ 类名）时也做 resolve
-      if (site.type === 3 && isResolvableUrl(site.api)) {
+      // CMS 与远程站点统一补全相对 API，类名引用保持不变。
+      if (siteType === 0 || siteType === 1 || ((siteType === 3 || siteType === 4) && isResolvableUrl(site.api))) {
         normalized.api = resolveUrl(site.api, sourceUrl);
       }
 
@@ -79,9 +108,13 @@ function normalizeSites(
         normalized.jar = resolveUrl(site.jar, sourceUrl);
       }
 
-      // playUrl 字段：相对路径转绝对
-      if (typeof site.playUrl === 'string' && site.playUrl) {
-        normalized.playUrl = resolveUrl(site.playUrl, sourceUrl);
+      // playUrl/playurl 两种写法统一为绝对地址，同时保留原字段兼容客户端。
+      const playUrl = typeof site.playUrl === 'string' && site.playUrl
+        ? site.playUrl
+        : typeof site.playurl === 'string' ? site.playurl : '';
+      if (playUrl) {
+        normalized.playUrl = resolveUrl(playUrl, sourceUrl);
+        if (site.playurl !== undefined) normalized.playurl = normalized.playUrl;
       }
 
       // ext 字段：字符串或对象内部的 URL 都做转换
@@ -97,23 +130,32 @@ function normalizeSites(
  * 处理 ext 字段的 URL 补全
  * ext 可能是字符串（直接 resolve）或对象（递归 resolve 内部值）
  */
-function resolveExt(
-  ext: string | Record<string, unknown>,
-  sourceUrl: string,
-): string | Record<string, unknown> {
-  return resolveExtValue(ext, sourceUrl) as string | Record<string, unknown>;
+const EXT_RESOURCE_KEYS = new Set([
+  'url', 'api', 'json', 'jar', 'spider', 'logo', 'pic', 'epg',
+  'playurl', 'commonconfig', 'filter', 'token', 'share', 'douban',
+]);
+
+function resolveExt<T extends TVBoxExt>(ext: T, sourceUrl: string): T {
+  if (typeof ext === 'string') {
+    return (isResolvableUrl(ext) ? resolveUrl(ext, sourceUrl) : ext) as T;
+  }
+  return resolveExtValue(ext, sourceUrl) as T;
 }
 
-function resolveExtValue(value: unknown, sourceUrl: string): unknown {
+function resolveExtValue(value: unknown, sourceUrl: string, key?: string): unknown {
   if (typeof value === 'string') {
-    return isResolvableUrl(value) ? resolveUrl(value, sourceUrl) : value;
+    const explicitRelative = value.startsWith('./') || value.startsWith('../');
+    const resourceKey = !!key && EXT_RESOURCE_KEYS.has(key.toLowerCase());
+    return isResolvableUrl(value) && (explicitRelative || resourceKey)
+      ? resolveUrl(value, sourceUrl)
+      : value;
   }
   if (Array.isArray(value)) {
-    return value.map(item => resolveExtValue(item, sourceUrl));
+    return value.map(item => resolveExtValue(item, sourceUrl, key));
   }
   if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, resolveExtValue(item, sourceUrl)]),
+      Object.entries(value).map(([childKey, item]) => [childKey, resolveExtValue(item, sourceUrl, childKey)]),
     );
   }
   return value;
@@ -152,7 +194,7 @@ function resolveUrl(url: string, baseUrl: string): string {
   }
 
   // 以 csp_ 开头的是 JAR class 引用，不是 URL
-  if (url.startsWith('csp_') || url.startsWith('py_') || url.startsWith('js_')) {
+  if (url.startsWith('csp_') || url.startsWith('py_') || url.startsWith('js_') || url.startsWith('drpy_')) {
     return url;
   }
 
@@ -162,6 +204,26 @@ function resolveUrl(url: string, baseUrl: string): string {
   } catch {
     return url;
   }
+}
+
+function canonicalBuiltinParseUrl(url: string, type: number): string | undefined {
+  const lower = url.toLowerCase();
+  const direct = BUILTIN_PARSE_URLS[lower];
+  if (direct) return direct;
+
+  const match = lower.match(/\/(parallel|sequence|web|demo|super)$/i);
+  if (!match) return undefined;
+  const command = match[1];
+  return BUILTIN_PARSE_TYPES[command] === type ? BUILTIN_PARSE_URLS[command] : undefined;
+}
+
+function normalizeParseUrl(url: string, sourceUrl: string): string {
+  if (!url) return url;
+  if (isResolvableUrl(url) || url.includes('/') || url.includes('.') || url.includes('?')) {
+    return resolveUrl(url, sourceUrl);
+  }
+  // 未识别的裸指令保留原文，避免把客户端扩展命令误改成远程 URL。
+  return url;
 }
 
 /**
@@ -175,9 +237,10 @@ function normalizeParses(parses: TVBoxConfig['parses'], sourceUrl: string): NonN
       const normalized = { ...parse };
       const url = typeof parse.url === 'string' ? parse.url.trim() : '';
       const rawType = Number(parse.type ?? 0);
+      const parseType = Number.isFinite(rawType) ? rawType : 0;
 
-      normalized.url = BUILTIN_PARSE_URLS[url.toLowerCase()] || resolveUrl(url, sourceUrl);
-      normalized.type = Number.isFinite(rawType) ? rawType : 0;
+      normalized.url = canonicalBuiltinParseUrl(url, parseType) || normalizeParseUrl(url, sourceUrl);
+      normalized.type = parseType;
       normalized.name = (typeof parse.name === 'string' ? parse.name.trim() : '') || normalized.url || '解析';
 
       if (parse.ext) {
@@ -194,6 +257,8 @@ function normalizeParses(parses: TVBoxConfig['parses'], sourceUrl: string): NonN
 function normalizeLives(lives: TVBoxLive[], sourceUrl: string): TVBoxLive[] {
   return lives.filter((live) => live && typeof live === 'object').map((live) => {
     const normalized = { ...live };
+    const liveType = finiteNumber(live.type);
+    if (liveType !== undefined) normalized.type = liveType;
 
     if (typeof live.url === 'string' && live.url && isResolvableUrl(live.url)) {
       normalized.url = resolveUrl(live.url, sourceUrl);
@@ -209,6 +274,10 @@ function normalizeLives(lives: TVBoxLive[], sourceUrl: string): TVBoxLive[] {
 
     if (typeof live.epg === 'string' && live.epg) {
       normalized.epg = resolveUrl(live.epg, sourceUrl);
+    }
+
+    if (typeof live.logo === 'string' && live.logo) {
+      normalized.logo = resolveUrl(live.logo, sourceUrl);
     }
 
     if (live.ext) {

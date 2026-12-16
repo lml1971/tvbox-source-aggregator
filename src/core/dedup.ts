@@ -166,6 +166,7 @@ function unifiedParseName(parse: TVBoxParse, counters: Map<string, number>, used
     web: '网页嗅探',
     sniffer: '网页嗅探',
     super: '超级解析',
+    demo: '聚合解析',
   };
 
   let base = builtinNames[command];
@@ -370,6 +371,10 @@ export function deduplicateSimilarNames(
 
   const kept: TVBoxSite[] = [];
   let dedupCount = 0;
+  const speedOf = (site: TVBoxSite): number => {
+    const speed = speedMap.get(site.key) ?? speedMap.get(site.api);
+    return speed == null ? Infinity : speed;
+  };
 
   for (const [, indices] of groups) {
     if (indices.length === 1) {
@@ -378,11 +383,11 @@ export function deduplicateSimilarNames(
     }
 
     let bestIdx = indices[0];
-    let bestSpeed = speedMap.get(sites[bestIdx].api) ?? Infinity;
+    let bestSpeed = speedOf(sites[bestIdx]);
 
     for (let k = 1; k < indices.length; k++) {
       const idx = indices[k];
-      const speed = speedMap.get(sites[idx].api) ?? Infinity;
+      const speed = speedOf(sites[idx]);
       if (speed < bestSpeed) {
         bestSpeed = speed;
         bestIdx = idx;
@@ -393,7 +398,11 @@ export function deduplicateSimilarNames(
     dedupCount += indices.length - 1;
 
     if (indices.length > 1) {
-      const names = indices.map(i => `${sites[i].name || sites[i].key}(${speedMap.get(sites[i].api) ?? '?'}ms)`);
+      const names = indices.map((i) => {
+        const site = sites[i];
+        const speed = speedMap.get(site.key) ?? speedMap.get(site.api);
+        return `${site.name || site.key}(${speed ?? '?'}ms)`;
+      });
       console.log(`[dedup-similar] Group: ${names.join(' | ')} → kept: ${sites[bestIdx].name || sites[bestIdx].key}`);
     }
   }

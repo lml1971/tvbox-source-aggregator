@@ -130,8 +130,8 @@ async function fetchSingleConfig(
   const result = await fetchWithUA(source, timeoutMs, TVBOX_UA);
   if (result.config) return result;
 
-  // okhttp 失败 → 浏览器 UA 重试（部分源只接受浏览器 UA）
-  if (result.fetchResult.status === 'parse_error' || result.fetchResult.status === 'decode_error') {
+  // okhttp 失败 → 浏览器 UA 重试（非标准 JSON、访问控制及临时限流均可能按 UA 区分）
+  if (shouldRetryWithBrowser(result)) {
     console.log(`[fetcher] Retrying ${source.url} with browser UA`);
     const browserResult = await fetchWithUA(source, timeoutMs, BROWSER_UA);
     if (browserResult.config) return browserResult;
@@ -147,6 +147,14 @@ async function fetchSingleConfig(
   }
 
   return result;
+}
+
+function shouldRetryWithBrowser(result: SingleFetchResult): boolean {
+  const status = result.fetchResult.status;
+  if (status === 'parse_error' || status === 'decode_error') return true;
+  if (status !== 'http_error') return false;
+  const httpStatus = Number(result.fetchResult.errorMessage?.match(/^HTTP (\d{3})$/)?.[1]);
+  return [403, 408, 425, 429, 500, 502, 503, 504].includes(httpStatus);
 }
 
 function isProxyRetriable(status: string): boolean {
@@ -283,45 +291,44 @@ async function fetchWithUA(
 }
 
 /**
- * 解析配置 JSON，容错处理
- * 有些配置可能有 BOM 头、注释或其他非标准格式
+ * 解析配置 JSON，容错处理注释、尾逗号、JSONP、前置说明文本和未转义控制字符。
+ * 全程仅做文本状态机清洗，不执行配置中的 JavaScript。
  */
 export function parseConfigJson(text: string): TVBoxConfig | null {
-  // 去掉 BOM
-  let cleaned = text.replace(/^\uFEFF/, '');
+  const cleaned = text.replace(/^\uFEFF/, '').trim();
+  const candidates = new Set<string>([cleaned]);
 
-  // 去掉首尾空白
-  cleaned = cleaned.trim();
+  const jsonpMatch = cleaned.match(/^[\w$]+(?:\.[\w$]+)*\s*\(([\s\S]*)\)\s*;?$/);
+  if (jsonpMatch) candidates.add(jsonpMatch[1].trim());
 
-  // 有些配置可能被包在 callback 函数里
-  const jsonpMatch = cleaned.match(/^\w+\(([\s\S]+)\)$/);
-  if (jsonpMatch) {
-    cleaned = jsonpMatch[1];
+  const objectStart = cleaned.indexOf('{');
+  const objectEnd = cleaned.lastIndexOf('}');
+  if (objectStart >= 0 && objectEnd > objectStart) {
+    candidates.add(cleaned.slice(objectStart, objectEnd + 1));
   }
 
-  // 尝试直接解析
-  let parsed = tryParseJson(cleaned);
+  for (const candidate of candidates) {
+    const direct = tryParseJson(candidate);
+    if (isConfigObject(direct)) return direct;
 
-  // 如果失败，尝试去掉行尾注释后再解析（只去掉不在字符串内的 // 注释）
-  if (!parsed) {
-    const stripped = stripJsonComments(cleaned);
-    parsed = tryParseJson(stripped);
+    const sanitized = sanitizeNonStandardJson(candidate);
+    const parsed = tryParseJson(sanitized);
+    if (isConfigObject(parsed)) return parsed;
   }
 
-  if (!parsed) return null;
-
-  // 宽松校验：只要是对象就接受（有些配置只有 spider + sites，有些只有 lives）
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-
-  return parsed as TVBoxConfig;
+  return null;
 }
 
-function tryParseJson(text: string): Record<string, unknown> | null {
+function tryParseJson(text: string): unknown {
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    return JSON.parse(text) as unknown;
   } catch {
     return null;
   }
+}
+
+function isConfigObject(value: unknown): value is TVBoxConfig {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -333,7 +340,7 @@ function tryParseJson(text: string): Record<string, unknown> | null {
 export function isMultiRepoConfig(config: TVBoxConfig): boolean {
   const raw = config as Record<string, unknown>;
   if (Array.isArray(raw.storeHouse)) return true;
-  if (Array.isArray(raw.urls) && !config.sites) return true;
+  if (Array.isArray(raw.urls) && (!Array.isArray(config.sites) || config.sites.length === 0)) return true;
   return false;
 }
 
@@ -345,23 +352,29 @@ export function extractMultiRepoEntries(config: TVBoxConfig, parentName: string)
   const entries: SourceEntry[] = [];
 
   if (Array.isArray(raw.storeHouse)) {
-    for (const item of raw.storeHouse as Record<string, unknown>[]) {
-      const url = item?.sourceUrl;
-      if (typeof url === 'string' && url.trim()) {
-        entries.push({
-          name: typeof item.sourceName === 'string' ? item.sourceName : parentName,
-          url: url.trim(),
-        });
+    for (const item of raw.storeHouse as unknown[]) {
+      if (typeof item === 'string') {
+        addSourceEntry(entries, item, parentName);
+        continue;
+      }
+      if (!item || typeof item !== 'object') continue;
+      const record = item as Record<string, unknown>;
+      const url = typeof record.sourceUrl === 'string' ? record.sourceUrl : record.url;
+      const name = typeof record.sourceName === 'string' ? record.sourceName : record.name;
+      if (typeof url === 'string') {
+        addSourceEntry(entries, url, typeof name === 'string' ? name : parentName, record.configKey);
       }
     }
   } else if (Array.isArray(raw.urls)) {
-    for (const item of raw.urls as Record<string, unknown>[]) {
-      const url = item?.url;
-      if (typeof url === 'string' && url.trim()) {
-        entries.push({
-          name: typeof item.name === 'string' ? item.name : parentName,
-          url: url.trim(),
-        });
+    for (const item of raw.urls as unknown[]) {
+      if (typeof item === 'string') {
+        addSourceEntry(entries, item, parentName);
+        continue;
+      }
+      if (!item || typeof item !== 'object') continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.url === 'string') {
+        addSourceEntry(entries, record.url, typeof record.name === 'string' ? record.name : parentName, record.configKey);
       }
     }
   }
@@ -369,11 +382,24 @@ export function extractMultiRepoEntries(config: TVBoxConfig, parentName: string)
   return entries;
 }
 
+function addSourceEntry(entries: SourceEntry[], rawUrl: string, name: string, rawKey?: unknown): void {
+  let url = rawUrl.trim();
+  if (!url) return;
+  let configKey = typeof rawKey === 'string' ? rawKey.trim() : '';
+  const pkMatch = url.match(/;pk;(.+)$/);
+  if (pkMatch) {
+    configKey = configKey || pkMatch[1];
+    url = url.slice(0, pkMatch.index);
+  }
+  const entry: SourceEntry = { name, url };
+  if (configKey) entry.configKey = configKey;
+  entries.push(entry);
+}
+
 /**
- * 安全地去掉 JSON 中的单行注释
- * 只处理不在字符串引号内的 // 注释
+ * 清洗 JSON 外的注释及字符串内的裸控制字符，保留 URL 中的 //。
  */
-function stripJsonComments(text: string): string {
+function sanitizeNonStandardJson(text: string): string {
   let result = '';
   let inString = false;
   let escape = false;
@@ -381,34 +407,96 @@ function stripJsonComments(text: string): string {
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
 
-    if (escape) {
-      result += ch;
-      escape = false;
-      continue;
-    }
+    if (inString) {
+      if (escape) {
+        const validEscape = '"\\/bfnrtu'.includes(ch);
+        const invalidUnicode = ch === 'u' && !/^[\da-f]{4}$/i.test(text.slice(i + 1, i + 5));
+        if (!validEscape || invalidUnicode) {
+          result = result.slice(0, -1);
+          if (ch === '\n') result += '\\n';
+          else if (ch === '\r') result += '\\r';
+          else if (ch === '\t') result += '\\t';
+          else result += ch;
+        } else {
+          result += ch;
+        }
+        escape = false;
+        continue;
+      }
+      if (ch === '\\') {
+        result += ch;
+        escape = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        result += ch;
+        continue;
+      }
 
-    if (ch === '\\' && inString) {
-      result += ch;
-      escape = true;
+      const code = ch.charCodeAt(0);
+      if (code < 0x20) {
+        if (ch === '\n') result += '\\n';
+        else if (ch === '\r') result += '\\r';
+        else if (ch === '\t') result += '\\t';
+        else if (ch === '\b') result += '\\b';
+        else if (ch === '\f') result += '\\f';
+        else result += `\\u${code.toString(16).padStart(4, '0')}`;
+      } else {
+        result += ch;
+      }
       continue;
     }
 
     if (ch === '"') {
-      inString = !inString;
+      inString = true;
       result += ch;
       continue;
     }
-
-    if (!inString && ch === '/' && text[i + 1] === '/') {
-      // 跳到行尾
-      const newline = text.indexOf('\n', i);
-      if (newline === -1) break;
-      i = newline - 1; // for 循环会 +1
+    if (ch === '/' && text[i + 1] === '/') {
+      while (i + 1 < text.length && text[i + 1] !== '\n' && text[i + 1] !== '\r') i++;
       continue;
     }
-
+    if (ch === '/' && text[i + 1] === '*') {
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) {
+        if (text[i] === '\n' || text[i] === '\r') result += text[i];
+        i++;
+      }
+      i++;
+      continue;
+    }
     result += ch;
   }
 
+  return removeTrailingCommas(result);
+}
+
+function removeTrailingCommas(text: string): string {
+  let result = '';
+  let inString = false;
+  let escape = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      result += ch;
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      result += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let next = i + 1;
+      while (next < text.length && /\s/.test(text[next])) next++;
+      if (text[next] === '}' || text[next] === ']') continue;
+    }
+    result += ch;
+  }
   return result;
 }

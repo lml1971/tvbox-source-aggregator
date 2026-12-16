@@ -1,5 +1,7 @@
 // TVBox JSON 配置完整类型定义
 
+export type TVBoxExt = string | Record<string, unknown> | unknown[];
+
 export interface TVBoxSite {
   key: string;
   name?: string;
@@ -8,13 +10,19 @@ export interface TVBoxSite {
   searchable?: number; // 0|1
   quickSearch?: number; // 0|1
   filterable?: number; // 0|1
+  changeable?: number; // 0|1
+  indexs?: number; // 0|1
+  timeout?: number;
+  hide?: number;
   playUrl?: string;
+  playurl?: string; // 兼容部分仓库的小写别名
   playerType?: number; // -1|0|1|2|10
   jar?: string; // per-site JAR override
   ext?: string | Record<string, unknown>;
   categories?: string[];
   click?: string;
-  style?: string;
+  header?: Record<string, string>;
+  style?: string | Record<string, unknown>;
 }
 
 export interface TVBoxParse {
@@ -22,6 +30,7 @@ export interface TVBoxParse {
   url: string;
   type?: number; // 0=sniffer, 1=JSON, 2=JSON extended, 3=aggregated, 4=super
   ext?: string | Record<string, unknown>;
+  header?: Record<string, string>;
 }
 
 export type ParseProbeStatus = 'ok' | 'invalid' | 'error' | 'timeout';
@@ -53,7 +62,11 @@ export interface TVBoxLive {
   ua?: string;
   header?: Record<string, string>;
   playerType?: number;
-  ext?: string | Record<string, unknown>;
+  timeout?: number;
+  logo?: string;
+  pass?: boolean;
+  catchup?: Record<string, unknown>;
+  ext?: TVBoxExt;
   // Native 格式（live-merger 产物）— 与 FongMi 共用同一数组元素类型
   group?: string;
   channels?: TVBoxLiveChannel[];
@@ -73,11 +86,36 @@ export interface TVBoxDoh {
   url: string;
 }
 
+export interface TVBoxIJKGroup {
+  group?: string;
+  options?: Array<Record<string, unknown>>;
+}
+
+export interface TVBoxHeaderRule {
+  host?: string;
+  header?: Record<string, string>;
+}
+
+export interface TVBoxM3U8AdsRule {
+  name?: string;
+  hosts?: string[];
+  rules?: string[];
+}
+
 export interface TVBoxConfig {
   spider?: string;
   jarCache?: boolean | string;
   wallpaper?: string;
+  logo?: string;
+  danmaku?: string;
+  warningText?: string;
+  disabled_wallpaper?: string;
   pic?: string; // 图片代理前缀，TVBox 客户端加载图片时自动拼接
+  ijk?: TVBoxIJKGroup[];
+  headers?: TVBoxHeaderRule[];
+  proxy?: string[];
+  m3u8ads?: TVBoxM3U8AdsRule[];
+  adblock?: Record<string, unknown>;
   sites?: TVBoxSite[];
   parses?: TVBoxParse[];
   // lives 兼容两种 TVBox 格式（同一数组类型，字段可选）：
