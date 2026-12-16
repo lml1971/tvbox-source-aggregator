@@ -2,6 +2,7 @@
 
 import { DEFAULT_FETCH_TIMEOUT_MS, TVBOX_UA, BROWSER_UA } from './config';
 import { decodeConfigResponse } from './decoder';
+import { normalizeUrl } from './dedup';
 import type { TVBoxConfig, SourcedConfig, SourceEntry, SourceFetchResult } from './types';
 
 const MAX_MULTI_REPO_DEPTH = 3; // 多仓最大展开深度
@@ -50,8 +51,9 @@ async function expandSources(
 ): Promise<void> {
   // 去重
   const uniqueSources = sources.filter(s => {
-    if (seen.has(s.url)) return false;
-    seen.add(s.url);
+    const id = normalizeUrl(s.url);
+    if (seen.has(id)) return false;
+    seen.add(id);
     return true;
   });
 

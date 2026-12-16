@@ -1,6 +1,6 @@
 // 站点级合并引擎
 
-import type { TVBoxConfig, TVBoxSite, SourcedConfig } from './types';
+import type { TVBoxConfig, TVBoxSite, TVBoxParse, SourcedConfig } from './types';
 import { normalizeConfig, extractSpiderJarUrl } from './parser';
 import {
   deduplicateSites,
@@ -24,6 +24,7 @@ export interface MergeResult {
   siteSourceMap: Map<string, string>;   // site.key → sourceName
   parseSourceMap: Map<string, string>;  // parse.url → sourceName
   liveSourceMap: Map<string, string>;   // (live.url || live.api) → sourceName
+  parseCandidates: TVBoxParse[];        // 测活前的完整候选，避免静态去重丢失可用备用线路
 }
 
 export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
@@ -39,7 +40,7 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
 
   // Step 3: 收集并合并所有字段
   const allSites: TVBoxSite[] = [];
-  const allParses: TVBoxConfig['parses'] = [];
+  const allParses: TVBoxParse[] = [];
   const allLives: TVBoxConfig['lives'] = [];
   const allHosts: string[] = [];
   const allRules: TVBoxConfig['rules'] = [];
@@ -122,6 +123,7 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
   }
 
   const merged: TVBoxConfig = {
+    ...Object.assign({}, ...normalized.map(sourced => sourced.config)) as TVBoxConfig,
     sites: dedupedSites,
     parses: deduplicateParses(allParses || []),
     lives: deduplicateLives(allLives || []),
@@ -130,6 +132,7 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
     doh: deduplicateDoh(allDoh || []),
     ads: deduplicateStrings(allAds),
     flags: deduplicateStrings(allFlags),
+    spider: globalSpiderFull || globalSpider || undefined,
   };
 
   // 设置全局 spider
@@ -142,7 +145,7 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
       `${merged.parses?.length} parses, ${merged.lives?.length} lives`,
   );
 
-  return { config: merged, siteSourceMap, parseSourceMap, liveSourceMap };
+  return { config: merged, siteSourceMap, parseSourceMap, liveSourceMap, parseCandidates: allParses };
 }
 
 /**
@@ -246,19 +249,29 @@ export function cleanLocalRefs(config: TVBoxConfig): TVBoxConfig {
     return true;
   });
 
+  const parses = (config.parses || []).filter((parse) => {
+    if (parse.url && isLocal(parse.url)) {
+      console.log(`[cleaner] Removed parse ${parse.name}: local url ${parse.url}`);
+      return false;
+    }
+    return true;
+  });
+
   const lives = (config.lives || []).filter((live) => {
-    if (live.url && isLocal(live.url)) {
-      console.log(`[cleaner] Removed live ${live.name || 'unnamed'}: local url ${live.url}`);
+    const url = live.url || live.api || '';
+    if (url && isLocal(url)) {
+      console.log(`[cleaner] Removed live ${live.name || 'unnamed'}: local url ${url}`);
       return false;
     }
     return true;
   });
 
   const removedSites = (config.sites?.length || 0) - sites.length;
+  const removedParses = (config.parses?.length || 0) - parses.length;
   const removedLives = (config.lives?.length || 0) - lives.length;
-  if (removedSites > 0 || removedLives > 0) {
-    console.log(`[cleaner] Removed ${removedSites} sites, ${removedLives} lives with local refs`);
+  if (removedSites > 0 || removedParses > 0 || removedLives > 0) {
+    console.log(`[cleaner] Removed ${removedSites} sites, ${removedParses} parses, ${removedLives} lives with local refs`);
   }
 
-  return { ...config, sites, lives };
+  return { ...config, sites, parses, lives };
 }

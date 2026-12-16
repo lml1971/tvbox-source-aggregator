@@ -344,7 +344,8 @@ export function createApp(deps: AppDeps): Hono {
     const raw = await storage.get(KV_MANUAL_SOURCES);
     const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
 
-    if (sources.some((s) => s.url === url)) {
+    const normUrl = normalizeUrl(url);
+    if (sources.some((s) => normalizeUrl(s.url) === normUrl)) {
       return c.json({ error: 'Source already exists' }, 409);
     }
 
@@ -373,7 +374,8 @@ export function createApp(deps: AppDeps): Hono {
 
     const raw = await storage.get(KV_MANUAL_SOURCES);
     const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
-    const filtered = sources.filter((s) => s.url !== url);
+    const normUrl = normalizeUrl(url);
+    const filtered = sources.filter((s) => normalizeUrl(s.url) !== normUrl);
     await storage.put(KV_MANUAL_SOURCES, JSON.stringify(filtered));
 
     return c.json({ success: true });
@@ -432,7 +434,7 @@ export function createApp(deps: AppDeps): Hono {
     // 读取现有源
     const raw = await storage.get(KV_MANUAL_SOURCES);
     const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
-    const existingUrls = new Set(sources.map(s => s.url));
+    const existingUrls = new Set(sources.map(s => normalizeUrl(s.url)));
 
     let added = 0;
     let duplicates = 0;
@@ -442,11 +444,12 @@ export function createApp(deps: AppDeps): Hono {
       // 多仓：提取子 URL 批量添加
       const entries = extractMultiRepoEntries(parsed, 'Imported');
       for (const entry of entries) {
-        if (existingUrls.has(entry.url)) {
+        const entryId = normalizeUrl(entry.url);
+        if (existingUrls.has(entryId)) {
           duplicates++;
         } else {
           sources.push(entry);
-          existingUrls.add(entry.url);
+          existingUrls.add(entryId);
           addedSources.push(entry.url);
           added++;
         }
@@ -457,7 +460,7 @@ export function createApp(deps: AppDeps): Hono {
       // 单仓
       if (sourceUrl) {
         // 来自 URL：直接添加
-        if (existingUrls.has(sourceUrl)) {
+        if (existingUrls.has(normalizeUrl(sourceUrl))) {
           return c.json({ type: 'single', added: 0, duplicates: 1, sources: [] });
         }
         const entry: SourceEntry = { name: 'Imported', url: sourceUrl };

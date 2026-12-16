@@ -2,6 +2,14 @@
 
 import type { TVBoxConfig, TVBoxSite, TVBoxLive, SourcedConfig } from './types';
 
+const BUILTIN_PARSE_URLS: Record<string, string> = {
+  parallel: 'Parallel',
+  sequence: 'Sequence',
+  web: 'Web',
+  sniffer: 'Sniffer',
+  super: 'Super',
+};
+
 /**
  * 从 SourcedConfig 中提取规范化的数据
  * 确保所有字段有合理的默认值
@@ -12,15 +20,16 @@ export function normalizeConfig(sourced: SourcedConfig): SourcedConfig {
   return {
     ...sourced,
     config: {
+      ...config,
       spider: normalizeSpider(config.spider, sourced.sourceUrl),
-      sites: normalizeSites(config.sites || [], config.spider, sourced.sourceUrl),
+      sites: normalizeSites(Array.isArray(config.sites) ? config.sites : [], config.spider, sourced.sourceUrl),
       parses: normalizeParses(config.parses, sourced.sourceUrl),
-      lives: normalizeLives(config.lives || [], sourced.sourceUrl),
-      hosts: config.hosts || [],
-      rules: config.rules || [],
-      doh: config.doh || [],
-      ads: config.ads || [],
-      flags: config.flags || [],
+      lives: normalizeLives(Array.isArray(config.lives) ? config.lives : [], sourced.sourceUrl),
+      hosts: Array.isArray(config.hosts) ? config.hosts.filter((v): v is string => typeof v === 'string') : [],
+      rules: Array.isArray(config.rules) ? config.rules.filter(rule => rule && typeof rule === 'object') : [],
+      doh: Array.isArray(config.doh) ? config.doh.filter(doh => doh && typeof doh === 'object') : [],
+      ads: Array.isArray(config.ads) ? config.ads.filter((v): v is string => typeof v === 'string') : [],
+      flags: Array.isArray(config.flags) ? config.flags.filter((v): v is string => typeof v === 'string') : [],
     },
   };
 }
@@ -29,7 +38,7 @@ export function normalizeConfig(sourced: SourcedConfig): SourcedConfig {
  * 规范化 spider URL：相对路径转绝对路径
  */
 function normalizeSpider(spider: string | undefined, sourceUrl: string): string | undefined {
-  if (!spider) return undefined;
+  if (typeof spider !== 'string' || !spider) return undefined;
   return resolveUrl(spider, sourceUrl);
 }
 
@@ -45,7 +54,7 @@ function normalizeSites(
   sourceUrl: string,
 ): TVBoxSite[] {
   return sites
-    .filter((site) => site.key && site.api !== undefined)
+    .filter((site) => site && typeof site === 'object' && typeof site.key === 'string' && typeof site.api === 'string' && site.key && site.api)
     .map((site) => {
       const normalized: TVBoxSite = {
         ...site,
@@ -66,12 +75,12 @@ function normalizeSites(
       }
 
       // jar 字段：相对路径转绝对
-      if (site.jar) {
+      if (typeof site.jar === 'string' && site.jar) {
         normalized.jar = resolveUrl(site.jar, sourceUrl);
       }
 
       // playUrl 字段：相对路径转绝对
-      if (site.playUrl) {
+      if (typeof site.playUrl === 'string' && site.playUrl) {
         normalized.playUrl = resolveUrl(site.playUrl, sourceUrl);
       }
 
@@ -92,20 +101,22 @@ function resolveExt(
   ext: string | Record<string, unknown>,
   sourceUrl: string,
 ): string | Record<string, unknown> {
-  if (typeof ext === 'string') {
-    return isResolvableUrl(ext) ? resolveUrl(ext, sourceUrl) : ext;
-  }
+  return resolveExtValue(ext, sourceUrl) as string | Record<string, unknown>;
+}
 
-  // ext 是对象，遍历所有值，对字符串类型的 URL 做 resolve
-  const resolved: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(ext)) {
-    if (typeof value === 'string' && isResolvableUrl(value)) {
-      resolved[key] = resolveUrl(value, sourceUrl);
-    } else {
-      resolved[key] = value;
-    }
+function resolveExtValue(value: unknown, sourceUrl: string): unknown {
+  if (typeof value === 'string') {
+    return isResolvableUrl(value) ? resolveUrl(value, sourceUrl) : value;
   }
-  return resolved;
+  if (Array.isArray(value)) {
+    return value.map(item => resolveExtValue(item, sourceUrl));
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, resolveExtValue(item, sourceUrl)]),
+    );
+  }
+  return value;
 }
 
 /**
@@ -119,7 +130,7 @@ function resolveUrl(url: string, baseUrl: string): string {
   if (url.includes('{{') && url.includes('}}')) return url;
 
   // 已经是绝对 URL
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  if (/^https?:\/\//i.test(url)) return url;
 
   // 协议相对 URL
   if (url.startsWith('//')) {
@@ -156,43 +167,47 @@ function resolveUrl(url: string, baseUrl: string): string {
 /**
  * 规范化解析列表：相对路径转绝对路径
  */
-function normalizeParses(parses: TVBoxConfig['parses'], sourceUrl: string): TVBoxConfig['parses'] {
-  if (!parses) return [];
-  return parses.map((parse) => {
-    const normalized = { ...parse };
+function normalizeParses(parses: TVBoxConfig['parses'], sourceUrl: string): NonNullable<TVBoxConfig['parses']> {
+  if (!Array.isArray(parses)) return [];
+  return parses
+    .filter((parse) => parse && typeof parse === 'object')
+    .map((parse) => {
+      const normalized = { ...parse };
+      const url = typeof parse.url === 'string' ? parse.url.trim() : '';
+      const rawType = Number(parse.type ?? 0);
 
-    if (parse.url) {
-      normalized.url = resolveUrl(parse.url, sourceUrl);
-    }
+      normalized.url = BUILTIN_PARSE_URLS[url.toLowerCase()] || resolveUrl(url, sourceUrl);
+      normalized.type = Number.isFinite(rawType) ? rawType : 0;
+      normalized.name = (typeof parse.name === 'string' ? parse.name.trim() : '') || normalized.url || '解析';
 
-    if (parse.ext) {
-      normalized.ext = resolveExt(parse.ext, sourceUrl);
-    }
+      if (parse.ext) {
+        normalized.ext = resolveExt(parse.ext, sourceUrl);
+      }
 
-    return normalized;
-  });
+      return normalized;
+    });
 }
 
 /**
  * 规范化直播列表：相对路径转绝对路径
  */
 function normalizeLives(lives: TVBoxLive[], sourceUrl: string): TVBoxLive[] {
-  return lives.map((live) => {
+  return lives.filter((live) => live && typeof live === 'object').map((live) => {
     const normalized = { ...live };
 
-    if (live.url && isResolvableUrl(live.url)) {
+    if (typeof live.url === 'string' && live.url && isResolvableUrl(live.url)) {
       normalized.url = resolveUrl(live.url, sourceUrl);
     }
 
-    if (live.api) {
+    if (typeof live.api === 'string' && live.api) {
       normalized.api = resolveUrl(live.api, sourceUrl);
     }
 
-    if (live.jar) {
+    if (typeof live.jar === 'string' && live.jar) {
       normalized.jar = resolveUrl(live.jar, sourceUrl);
     }
 
-    if (live.epg) {
+    if (typeof live.epg === 'string' && live.epg) {
       normalized.epg = resolveUrl(live.epg, sourceUrl);
     }
 
@@ -209,8 +224,8 @@ function normalizeLives(lives: TVBoxLive[], sourceUrl: string): TVBoxLive[] {
  */
 function isResolvableUrl(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith('http://') || url.startsWith('https://')) return true;
-  if (url.startsWith('./') || url.startsWith('../')) return true;
+  if (/^https?:\/\//i.test(url)) return true;
+  if (url.startsWith('./') || url.startsWith('../') || url.startsWith('/')) return true;
   if (url.startsWith('//')) return true;
   // csp_/py_/js_ 是 JAR 类名引用，不是 URL
   if (url.startsWith('csp_') || url.startsWith('py_') || url.startsWith('js_')) return false;

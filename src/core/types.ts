@@ -24,6 +24,15 @@ export interface TVBoxParse {
   ext?: string | Record<string, unknown>;
 }
 
+export type ParseProbeStatus = 'ok' | 'invalid' | 'error' | 'timeout';
+
+export interface ParseProbeResult {
+  key: string;
+  speedMs: number | null;
+  status: ParseProbeStatus;
+  quality?: 'playable' | 'responsive';
+}
+
 export interface TVBoxLiveChannel {
   name: string;
   urls: string[];

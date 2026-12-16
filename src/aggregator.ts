@@ -20,6 +20,7 @@ import { loadCredentialPolicy } from './core/credential-store';
 import { injectCredentials } from './core/credential-injector';
 import { loadGroupOrder, applyGroupOrder } from './core/group-order';
 import { deduplicateSimilarNames, normalizeUrl } from './core/dedup';
+import { optimizeParses } from './core/parse-aggregator';
 import { logger } from './core/logger';
 import type { NameTransformConfig, EdgeProxyConfig } from './core/types';
 
@@ -80,13 +81,14 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
       if (scraped.length > 0) {
         const existingRaw = await storage.get(KV_MANUAL_SOURCES);
         const existingSources: SourceEntry[] = existingRaw ? JSON.parse(existingRaw) : [];
-        const existingUrls = new Set(existingSources.map(s => s.url));
+        const existingUrls = new Set(existingSources.map(s => normalizeUrl(s.url)));
 
         let added = 0;
         for (const source of scraped) {
-          if (!existingUrls.has(source.url)) {
+          const sourceId = normalizeUrl(source.url);
+          if (!existingUrls.has(sourceId)) {
             existingSources.push(source);
-            existingUrls.add(source.url);
+            existingUrls.add(sourceId);
             added++;
           }
         }
@@ -220,7 +222,13 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
   const allConfigs = [...filteredConfigs, ...inlineConfigs, ...macCMSConfigs];
   const mergeResult = mergeConfigs(allConfigs);
   let merged = mergeResult.config;
-  const { siteSourceMap, parseSourceMap, liveSourceMap } = mergeResult;
+  const { siteSourceMap, parseSourceMap, liveSourceMap, parseCandidates } = mergeResult;
+
+  // Step 4.4: 解析线路内容验活、去重合并、择优排序与统一命名
+  const speedTestRaw = await storage.get(KV_SPEED_TEST_ENABLED);
+  const speedTestEnabled = speedTestRaw !== 'false';
+  logger.infoFields('aggregation', 'Step 4.4: optimizing parses', { candidates: parseCandidates.length, probe: speedTestEnabled });
+  merged.parses = await optimizeParses(parseCandidates, config.siteTimeoutMs, speedTestEnabled);
 
   // Step 4.5: 黑名单过滤
   logger.info('aggregation', 'Step 4.5: Applying blacklist...');
@@ -307,8 +315,6 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
   }
 
   // Step 6: 站点验活 + 不可达过滤 + name 标记（CF 和 Node.js 统一）
-  const speedTestRaw = await storage.get(KV_SPEED_TEST_ENABLED);
-  const speedTestEnabled = speedTestRaw !== 'false';
   const probeDepthRaw = await storage.get(KV_SITE_PROBE_DEPTH);
   const probeDeep = probeDepthRaw !== 'shallow' && !config.workerBaseUrl; // CF Worker 强制 shallow
   let siteProbeMap: Map<string, SiteProbeResult> = new Map();
