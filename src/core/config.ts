@@ -91,6 +91,10 @@ export const KV_SITE_HEALTH_MAP = 'site_health_map';
 export const KV_SITE_PROBE_DEPTH = 'site_probe_depth'; // 'shallow' | 'deep'
 export const KV_SITE_AUTO_CLEAN = 'site_auto_clean';   // 'true' | 'false'
 
+// 网盘资源站点：'keep'（保留并统计）| 'exclude'（从输出中过滤）
+export const KV_CLOUD_DRIVE_MODE = 'cloud_drive_mode';
+export const KV_CLOUD_DRIVE_REPORT = 'cloud_drive_report';
+
 // Builder 源追踪
 export const KV_SOURCE_MAP = 'builder_source_map'; // { sites: Record, parses: Record, lives: Record }
 

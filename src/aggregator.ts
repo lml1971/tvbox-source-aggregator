@@ -9,7 +9,7 @@ import { macCMSToTVBoxSites, processMacCMSForLocal } from './core/maccms';
 import { rewriteJarUrls } from './core/jar-proxy';
 import { mergeLivesToNative, separatedMergeLives, type LiveSourceInput } from './core/live-merger';
 import { loadSpeedMap as loadChannelSpeedMap } from './core/channel-probe';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, BASE_URL_PLACEHOLDER, KV_SITE_HEALTH_MAP, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SOURCE_MAP } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, BASE_URL_PLACEHOLDER, KV_SITE_HEALTH_MAP, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SOURCE_MAP, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT } from './core/config';
 import { loadBlacklist, applyBlacklist, pruneBlacklist, saveBlacklist, siteFingerprint } from './core/blacklist';
 import { transformSiteNames } from './core/cleaner';
 import { parseConfigJson, type FetchProxyConfig } from './core/fetcher';
@@ -20,6 +20,7 @@ import { loadCredentialPolicy } from './core/credential-store';
 import { injectCredentials } from './core/credential-injector';
 import { loadGroupOrder, applyGroupOrder } from './core/group-order';
 import { deduplicateSimilarNames, normalizeUrl } from './core/dedup';
+import { summarizeCloudDriveSites, applyCloudDriveFilter } from './core/cloud-drive';
 import { optimizeParses } from './core/parse-aggregator';
 import { logger } from './core/logger';
 import type { NameTransformConfig, EdgeProxyConfig } from './core/types';
@@ -368,20 +369,26 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     logger.info('aggregation', 'Step 6.2: Similar-name dedup disabled, skipping');
   }
 
-  // Step 6.3: 过滤网盘/公众号等非点播源
+  // Step 6.3: 网盘/公众号资源归类，可选过滤（默认过滤，保持历史行为）
   if (merged.sites && merged.sites.length > 0) {
-    const cloudKeywords = ['网盘', '云盘', '公众号', '阿里云盘', '百度网盘', '夸克', '115', 'MyPan', 'YpanSo', 'BpanSo', 'Duopan', 'PanConfig', 'Push', '盘她', '盘他', '盘搜', '盘搜索', 'pansou', 'pansoso', '搜索网盘', '网盘搜索', '云盘配置', 'Cloud-drive', 'MyDrive', 'csp_Push', 'csp_PanConfig', 'csp_MyPan', 'csp_Duopan', 'csp_YpanSo', 'csp_BpanSo', 'csp_KkSs'];
-    const beforeCount = merged.sites.length;
-    merged.sites = merged.sites.filter((site) => {
-      const name = site.name || '';
-      const key = site.key || '';
-      const api = site.api || '';
-      const combined = `${name}${key}${api}`;
-      return !cloudKeywords.some((kw) => combined.includes(kw));
+    const cloudReport = summarizeCloudDriveSites(merged.sites);
+    await storage.put(KV_CLOUD_DRIVE_REPORT, JSON.stringify({
+      updatedAt: new Date().toISOString(),
+      ...cloudReport,
+    }));
+
+    const cloudModeRaw = await storage.get(KV_CLOUD_DRIVE_MODE);
+    const cloudMode = cloudModeRaw === 'keep' ? 'keep' : 'exclude';
+    logger.infoFields('aggregation', 'Step 6.3: cloud drive classify', {
+      total: cloudReport.total, mode: cloudMode, kinds: cloudReport.byKind,
     });
-    const removedCount = beforeCount - merged.sites.length;
-    if (removedCount > 0) {
-      logger.infoFields('aggregation', 'Step 6.3: filtered cloud/pan sites', { removed: removedCount, remaining: merged.sites.length });
+
+    if (cloudMode === 'exclude' && cloudReport.total > 0) {
+      const beforeCount = merged.sites.length;
+      merged.sites = applyCloudDriveFilter(merged.sites, cloudMode).sites;
+      logger.infoFields('aggregation', 'Step 6.3: filtered cloud/pan sites', {
+        removed: beforeCount - merged.sites.length, remaining: merged.sites.length,
+      });
     }
   }
 

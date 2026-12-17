@@ -311,6 +311,14 @@ ${sharedStyles}
       <!-- Import (collapsible) -->
       <div class="collapsible-toggle" onclick="toggleCollapsible(this)" data-i18n="importConfig">Import Config</div>
       <div class="collapsible-body">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+          <select id="importTemplate" class="nt-input" style="width:auto;min-width:170px">
+            <option value="single" data-i18n-text="tplSingle">Single config</option>
+            <option value="multi" data-i18n-text="tplMulti">Multi-repo index</option>
+            <option value="list" data-i18n-text="tplList">Source URL list</option>
+          </select>
+          <button class="btn btn-sm" onclick="insertImportTemplate()" data-i18n="insertTemplate">Insert Template</button>
+        </div>
         <textarea id="importInput" class="import-textarea" placeholder="Paste TVBox JSON or URL here..." data-i18n-placeholder="importPlaceholder"></textarea>
         <div style="display:flex;gap:8px;align-items:center">
           <button class="btn btn-sm" id="importBtn" onclick="importConfig()" data-i18n="import">Import</button>
@@ -676,6 +684,54 @@ ${sharedStyles}
       </div>
       <div style="margin-top:6px;font-size:0.8rem;color:var(--text-dim)" data-i18n="siteProbeDesc">Deep mode checks type0/type1 content validity. Failed sites get [⚠] marker after 3 failures.</div>
     </div>
+
+    <!-- 过滤规则 -->
+    <div class="section">
+      <div class="section-title" data-i18n="filterRulesTitle">Filter Rules</div>
+      <div id="filterSummary" style="font-size:0.82rem;color:var(--text-dim);margin-bottom:10px" data-i18n="loadingStatus">Loading...</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <a class="btn btn-sm" href="/admin/config-editor" data-i18n="openFilterEditor">Open Rule Editor</a>
+        <span class="status-text" style="font-family:var(--mono);font-size:0.72rem" data-i18n="filterHint">Blocklist and regex rules are applied during aggregation</span>
+      </div>
+    </div>
+
+    <!-- 网盘资源 -->
+    <div class="section">
+      <div class="section-title" data-i18n="cloudDriveTitle">Cloud Drive Sites</div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <select id="cloudDriveMode" class="nt-input" style="width:auto;min-width:180px" onchange="saveCloudDriveMode()">
+          <option value="keep" data-i18n-text="cloudDriveKeep">Keep and count</option>
+          <option value="exclude" data-i18n-text="cloudDriveExclude">Exclude from output</option>
+        </select>
+        <span class="status-text" id="cloudDriveStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+      <div id="cloudDriveSummary" style="font-size:0.8rem;color:var(--text-dim)"></div>
+    </div>
+
+    <!-- 缓存管理 -->
+    <div class="section">
+      <div class="section-title" data-i18n="cacheTitle">Cache Management</div>
+      <div id="cacheInfo" style="font-size:0.82rem;color:var(--text-dim);margin-bottom:10px" data-i18n="loadingStatus">Loading...</div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px" id="cacheScopes">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input type="checkbox" class="cache-scope" value="config" checked>
+          <span data-i18n="cacheScopeConfig">Aggregated config</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input type="checkbox" class="cache-scope" value="health" checked>
+          <span data-i18n="cacheScopeHealth">Health data</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input type="checkbox" class="cache-scope" value="logs" checked>
+          <span data-i18n="cacheScopeLogs">Logs</span>
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="clearCache()" data-i18n="clearCache">Clear Cache</button>
+        <span class="status-text" id="cacheStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+      <div style="margin-top:6px;font-size:0.75rem;color:var(--text-dim)" data-i18n="clearCacheHint">Clearing only removes cached results; the next refresh rebuilds them.</div>
+    </div>
   </div>
 
   <!-- Agg Logs Tab -->
@@ -738,6 +794,17 @@ const translations = {
     importPlaceholder:'Paste TVBox JSON or URL here...',
     recommendedSources:'Recommended Sources', importRecommended:'Import Recommended',
     recommendedAllAdded:'All added', recommendedAdded:'Recommended sources added',
+    tplSingle:'Single config', tplMulti:'Multi-repo index', tplList:'Source URL list',
+    insertTemplate:'Insert Template', templateInserted:'Template inserted',
+    importInvalid:'invalid',
+    filterRulesTitle:'Filter Rules', openFilterEditor:'Open Rule Editor',
+    filterHint:'Blocklist and regex rules are applied during aggregation',
+    cloudDriveTitle:'Cloud Drive Sites',
+    cloudDriveKeep:'Keep and count', cloudDriveExclude:'Exclude from output',
+    cacheTitle:'Cache Management',
+    cacheScopeConfig:'Aggregated config', cacheScopeHealth:'Health data', cacheScopeLogs:'Logs',
+    clearCache:'Clear Cache', clearCacheHint:'Clearing only removes cached results; the next refresh rebuilds them.',
+    cacheCleared:'Cache cleared',
     importMulti:'Multi-repo detected', importSingle:'Single config detected',
     importAdded:'added', importDuplicates:'duplicates', importParseFailed:'Failed to parse',
     nameTransform:'Name Transform', ntPrefix:'Prefix', ntSuffix:'Suffix',
@@ -816,6 +883,17 @@ const translations = {
     importPlaceholder:'粘贴 TVBox JSON 内容或 URL...',
     recommendedSources:'推荐优质源', importRecommended:'一键导入推荐',
     recommendedAllAdded:'已全部添加', recommendedAdded:'推荐源已添加',
+    tplSingle:'单仓配置', tplMulti:'多仓索引', tplList:'源地址列表',
+    insertTemplate:'插入模板', templateInserted:'模板已插入',
+    importInvalid:'无效',
+    filterRulesTitle:'过滤规则', openFilterEditor:'打开规则编辑器',
+    filterHint:'黑名单与正则规则在聚合时生效',
+    cloudDriveTitle:'网盘资源',
+    cloudDriveKeep:'保留并统计', cloudDriveExclude:'从输出中过滤',
+    cacheTitle:'缓存管理',
+    cacheScopeConfig:'聚合配置', cacheScopeHealth:'健康数据', cacheScopeLogs:'日志',
+    clearCache:'清空缓存', clearCacheHint:'仅清理缓存结果，下次刷新会重新生成。',
+    cacheCleared:'缓存已清空',
     importMulti:'检测到多仓', importSingle:'检测到单仓',
     importAdded:'已添加', importDuplicates:'重复跳过', importParseFailed:'解析失败',
     nameTransform:'名称定制', ntPrefix:'前缀', ntSuffix:'后缀',
@@ -911,6 +989,9 @@ async function loadAll() {
   loadGroupOrder();
   loadBgSettings();
   loadAggLogs();
+  loadFilterSummary();
+  loadCloudDrive();
+  loadCacheInfo();
 }
 
 async function loadStatus() {
@@ -1054,6 +1135,140 @@ async function addRecommendedSources() {
       btn.textContent = t('importRecommended');
       btn.className = 'btn btn-sm';
     }
+  }
+}
+
+// --- Import templates ---
+function insertImportTemplate() {
+  const kind = $('importTemplate').value;
+  const templates = {
+    single: JSON.stringify({
+      spider: '',
+      wallpaper: 'https://example.com/bg.jpg',
+      sites: [
+        { key: 'example', name: '示例站点', type: 1, api: 'https://example.com/api.php/provide/vod/', searchable: 1, quickSearch: 1 },
+      ],
+      parses: [
+        { name: '示例解析', type: 1, url: 'https://example.com/parse?url=', ext: { flag: ['qq', 'qiyi', 'youku'] } },
+      ],
+      lives: [
+        { name: '示例直播', type: 0, url: 'https://example.com/live.m3u', playerType: 2 },
+      ],
+    }, null, 2),
+    multi: JSON.stringify({
+      urls: [
+        { name: '优质接口 A', url: 'http://www.饭太硬.cc/tv' },
+        { name: '优质接口 B', url: 'http://肥猫.net/' },
+      ],
+    }, null, 2),
+    list: [
+      '饭太硬,http://www.饭太硬.cc/tv',
+      '肥猫,http://肥猫.net/',
+      'https://example.com/config.json',
+    ].join('\\n'),
+  };
+
+  $('importInput').value = templates[kind] || '';
+  $('importInput').focus();
+  toast(t('templateInserted'));
+}
+
+// --- Filter rules ---
+async function loadFilterSummary() {
+  const el = $('filterSummary');
+  if (!el) return;
+  try {
+    const res = await auth.authFetch('/admin/filter-summary');
+    if (!res.ok) return;
+    const d = await res.json();
+    el.textContent = '站点 ' + d.sites + ' · 解析 ' + d.parses + ' · 直播 ' + d.lives
+      + ' · 正则 ' + d.regexEnabled + '/' + d.regexTotal
+      + (d.overrides ? ' · 例外 ' + d.overrides : '');
+  } catch {
+    el.textContent = t('failedLoad');
+  }
+}
+
+// --- Cloud drive ---
+async function loadCloudDrive() {
+  const status = $('cloudDriveStatus');
+  const summary = $('cloudDriveSummary');
+  try {
+    const res = await auth.authFetch('/admin/cloud-drive');
+    if (!res.ok) return;
+    const d = await res.json();
+    const modeEl = $('cloudDriveMode');
+    if (modeEl) modeEl.value = d.mode;
+    const total = d.report && typeof d.report.total === 'number' ? d.report.total : d.current.total;
+    const kinds = (d.report && d.report.byKind) || d.current.byKind || {};
+    const parts = Object.entries(kinds).map(([kind, count]) => kind + ' ' + count);
+    if (summary) {
+      summary.textContent = total > 0
+        ? '最近一次聚合识别 ' + total + ' 个网盘/公众号类站点' + (parts.length ? '：' + parts.join(' · ') : '')
+        : '最近一次聚合未识别到网盘/公众号类站点';
+    }
+    if (status) status.textContent = '';
+  } catch {
+    if (summary) summary.textContent = t('failedLoad');
+  }
+}
+
+async function saveCloudDriveMode() {
+  const status = $('cloudDriveStatus');
+  const mode = $('cloudDriveMode').value;
+  try {
+    const res = await auth.authFetch('/admin/cloud-drive', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    });
+    if (status) status.textContent = res.ok ? '已保存，下次聚合生效' : t('networkError');
+  } catch {
+    if (status) status.textContent = t('networkError');
+  }
+}
+
+// --- Cache ---
+async function loadCacheInfo() {
+  const el = $('cacheInfo');
+  if (!el) return;
+  try {
+    const res = await auth.authFetch('/admin/cache-info');
+    if (!res.ok) return;
+    const d = await res.json();
+    const updated = d.lastUpdate ? new Date(d.lastUpdate).toLocaleString('zh-CN', { hour12: false }) : '—';
+    el.textContent = '最近聚合 ' + updated
+      + ' · 站点 ' + d.sites + ' · 解析 ' + d.parses + ' · 直播组 ' + d.lives
+      + ' · 配置源 ' + d.sources + ' · 健康记录 ' + d.healthRecords;
+  } catch {
+    el.textContent = t('failedLoad');
+  }
+}
+
+async function clearCache() {
+  const status = $('cacheStatus');
+  const scopes = Array.from(document.querySelectorAll('.cache-scope:checked')).map(el => el.value);
+  if (scopes.length === 0) {
+    if (status) status.textContent = '请至少选择一项';
+    return;
+  }
+  try {
+    const res = await auth.authFetch('/admin/cache/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scopes })
+    });
+    const d = await res.json();
+    if (res.ok) {
+      toast(t('cacheCleared'));
+      if (status) status.textContent = t('cacheCleared');
+      loadCacheInfo();
+      if (scopes.includes('logs')) loadAggLogs();
+    } else if (status) {
+      status.textContent = d.error || t('networkError');
+    }
+  } catch {
+    if (status) status.textContent = t('networkError');
   }
 }
 
@@ -1284,8 +1499,15 @@ async function importConfig() {
     });
     const d = await res.json();
     if (res.ok) {
-      const typeLabel = d.type === 'multi' ? t('importMulti') : t('importSingle');
-      result.textContent = typeLabel + ': ' + d.added + ' ' + t('importAdded') + (d.duplicates > 0 ? ', ' + d.duplicates + ' ' + t('importDuplicates') : '');
+      const typeLabel = d.type === 'batch' ? t('tplList')
+        : d.type === 'multi' ? t('importMulti') : t('importSingle');
+      let text = typeLabel + ': ' + d.added + ' ' + t('importAdded')
+        + (d.duplicates > 0 ? ', ' + d.duplicates + ' ' + t('importDuplicates') : '')
+        + (d.invalid > 0 ? ', ' + d.invalid + ' ' + t('importInvalid') : '');
+      if (Array.isArray(d.invalidLines) && d.invalidLines.length > 0) {
+        text += ' (' + d.invalidLines.slice(0, 3).join(' / ') + ')';
+      }
+      result.textContent = text;
       result.className = 'status-text success';
       if (d.added > 0) {
         $('importInput').value = '';

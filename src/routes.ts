@@ -3,14 +3,15 @@
 import { Hono } from 'hono';
 import type { Storage } from './storage/interface';
 import type { AppConfig, SourceEntry, MacCMSSourceEntry, LiveSourceEntry, NameTransformConfig, EdgeProxyConfig } from './core/types';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_DEDUP_CONFIG, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, KV_SMART_BASE_URL_ENABLED, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SITE_HEALTH_MAP } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_DEDUP_CONFIG, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, KV_SMART_BASE_URL_ENABLED, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SITE_HEALTH_MAP, KV_SOURCE_URLS, KV_SOURCE_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT } from './core/config';
 import { getRequestBaseUrl, applyBaseUrlPlaceholder, assertHostAllowed } from './core/base-url';
 import { logger } from './core/logger';
 import { loadGroupOrder, saveGroupOrder } from './core/group-order';
 import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './core/fetcher';
 import { normalizeUrl } from './core/dedup';
-import { parseSourceInput } from './core/source-url';
+import { parseSourceInput, parseSourceListText } from './core/source-url';
 import { RECOMMENDED_SOURCES } from './core/recommended-sources';
+import { summarizeCloudDriveSites } from './core/cloud-drive';
 import { decodeConfigResponse } from './core/decoder';
 import { validateMacCMS } from './core/maccms';
 import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls } from './core/jar-proxy';
@@ -455,10 +456,60 @@ export function createApp(deps: AppDeps): Hono {
 
     // 判断是 URL 还是 JSON 内容（支持中文域名与省略协议的写法）
     const looksLikeJson = /^[{\[]/.test(input);
-    const parsedUrl = looksLikeJson ? null : parseSourceInput(input);
+    const isMultiLine = /[\r\n]/.test(input);
+    const parsedUrl = looksLikeJson || isMultiLine ? null : parseSourceInput(input);
     const isUrl = !!parsedUrl;
     let jsonText: string;
     let sourceUrl: string | null = null;
+
+    // 多行 / 逗号分隔的源列表：直接批量入库，聚合时会自动展开多仓
+    if (!looksLikeJson && (isMultiLine || !isUrl)) {
+      const list = parseSourceListText(input);
+      if (list.entries.length === 0) {
+        return c.json({ error: 'Failed to parse input' }, 400);
+      }
+
+      const raw = await storage.get(KV_MANUAL_SOURCES);
+      const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
+      const existingUrls = new Set(sources.map(s => normalizeUrl(s.url)));
+
+      let added = 0;
+      let duplicates = 0;
+      const addedSources: string[] = [];
+      const details: Array<{ url: string; name: string; status: 'added' | 'duplicate' }> = [];
+
+      for (const entry of list.entries) {
+        const entryId = normalizeUrl(entry.url);
+        const name = entry.name || (() => {
+          try { return new URL(entry.url).hostname; } catch { return 'Imported'; }
+        })();
+        if (existingUrls.has(entryId)) {
+          duplicates++;
+          details.push({ url: entry.url, name, status: 'duplicate' });
+          continue;
+        }
+        const source: SourceEntry = { name, url: entry.url };
+        if (entry.configKey) source.configKey = entry.configKey;
+        sources.push(source);
+        existingUrls.add(entryId);
+        addedSources.push(entry.url);
+        details.push({ url: entry.url, name, status: 'added' });
+        added++;
+      }
+
+      if (added > 0) {
+        await storage.put(KV_MANUAL_SOURCES, JSON.stringify(sources));
+      }
+      return c.json({
+        type: 'batch',
+        added,
+        duplicates,
+        invalid: list.invalid.length,
+        invalidLines: list.invalid.slice(0, 20),
+        sources: addedSources,
+        details,
+      });
+    }
 
     if (isUrl) {
       const fetchUrl = parsedUrl!;
@@ -1928,6 +1979,142 @@ export function createApp(deps: AppDeps): Hono {
     const raw = await storage.get(KV_SITE_HEALTH_MAP);
     const healthMap = raw ? JSON.parse(raw) : {};
     return c.json(healthMap);
+  });
+
+  // ─── 缓存管理 ─────────────────────────────────────────
+  const CACHE_SCOPES: Record<string, string[]> = {
+    config: [KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_LAST_UPDATE, KV_SOURCE_URLS, KV_SOURCE_MAP],
+    health: [KV_SOURCE_HEALTH, KV_SITE_HEALTH_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE],
+    logs: [KV_AGG_LOGS],
+  };
+
+  app.get('/admin/cache-info', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+
+    const [mergedRaw, lastUpdate, sourcesRaw, healthRaw] = await Promise.all([
+      storage.get(KV_MERGED_CONFIG),
+      storage.get(KV_LAST_UPDATE),
+      storage.get(KV_MANUAL_SOURCES),
+      storage.get(KV_SOURCE_HEALTH),
+    ]);
+
+    let sites = 0;
+    let parses = 0;
+    let lives = 0;
+    if (mergedRaw) {
+      try {
+        const merged = JSON.parse(mergedRaw);
+        sites = merged.sites?.length || 0;
+        parses = merged.parses?.length || 0;
+        lives = merged.lives?.length || 0;
+      } catch { /* ignore broken cache */ }
+    }
+
+    let sources = 0;
+    if (sourcesRaw) {
+      try { sources = JSON.parse(sourcesRaw).length || 0; } catch { /* ignore */ }
+    }
+
+    let healthRecords = 0;
+    if (healthRaw) {
+      try { healthRecords = Object.keys(JSON.parse(healthRaw)).length; } catch { /* ignore */ }
+    }
+
+    return c.json({
+      lastUpdate: lastUpdate || null,
+      hasMerged: !!mergedRaw,
+      sites, parses, lives, sources, healthRecords,
+      scopes: Object.keys(CACHE_SCOPES),
+    });
+  });
+
+  app.post('/admin/cache/clear', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+
+    let body: { scopes?: string[] } = {};
+    try {
+      body = await c.req.json();
+    } catch { /* 允许空 body，默认全部 */ }
+
+    const requested = Array.isArray(body.scopes) && body.scopes.length > 0
+      ? body.scopes.filter(scope => scope in CACHE_SCOPES)
+      : Object.keys(CACHE_SCOPES);
+    if (requested.length === 0) {
+      return c.json({ error: 'No valid scopes' }, 400);
+    }
+
+    const cleared: string[] = [];
+    for (const scope of requested) {
+      for (const key of CACHE_SCOPES[scope]) {
+        await storage.put(key, '');
+        cleared.push(key);
+      }
+    }
+    logger.infoFields('admin', 'cache-cleared', { scopes: requested, keys: cleared.length });
+    return c.json({ success: true, scopes: requested, cleared });
+  });
+
+  // ─── 过滤规则概览 ─────────────────────────────────────
+  app.get('/admin/filter-summary', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+
+    const blacklist = await loadBlacklist(storage);
+    const enabled = blacklist.regexRules.filter(rule => rule.enabled).length;
+    return c.json({
+      sites: blacklist.sites.length,
+      parses: blacklist.parses.length,
+      lives: blacklist.lives.length,
+      regexTotal: blacklist.regexRules.length,
+      regexEnabled: enabled,
+      overrides: blacklist.regexBlockOverrides.length,
+    });
+  });
+
+  // ─── 网盘资源归类 ─────────────────────────────────────
+  app.get('/admin/cloud-drive', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+
+    const [modeRaw, reportRaw, fullRaw] = await Promise.all([
+      storage.get(KV_CLOUD_DRIVE_MODE),
+      storage.get(KV_CLOUD_DRIVE_REPORT),
+      storage.get(KV_MERGED_CONFIG_FULL),
+    ]);
+
+    let report: unknown = null;
+    if (reportRaw) {
+      try { report = JSON.parse(reportRaw); } catch { /* ignore */ }
+    }
+
+    let current: { total: number; byKind: Record<string, number> } = { total: 0, byKind: {} };
+    if (fullRaw) {
+      try {
+        const full = JSON.parse(fullRaw);
+        current = summarizeCloudDriveSites(Array.isArray(full.sites) ? full.sites : []);
+      } catch { /* ignore */ }
+    }
+
+    return c.json({
+      mode: modeRaw === 'keep' ? 'keep' : 'exclude',
+      report,
+      current,
+    });
+  });
+
+  app.put('/admin/cloud-drive', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+
+    let body: { mode?: string };
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON' }, 400);
+    }
+
+    const mode = body.mode === 'keep' ? 'keep' : body.mode === 'exclude' ? 'exclude' : null;
+    if (!mode) return c.json({ error: 'mode must be keep or exclude' }, 400);
+
+    await storage.put(KV_CLOUD_DRIVE_MODE, mode);
+    return c.json({ success: true, mode });
   });
 
   // 频道级测速 admin 路由（仅 Node/Docker 启用）
