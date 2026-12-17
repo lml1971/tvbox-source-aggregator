@@ -319,6 +319,15 @@ ${sharedStyles}
       </div>
     </div>
 
+    <!-- Recommended sources -->
+    <div class="section">
+      <div class="section-title" data-i18n="recommendedSources">Recommended Sources</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span id="recommendedHint" style="font-size:0.78rem;color:var(--text-dim)"></span>
+        <button class="btn btn-sm" id="recommendedBtn" onclick="addRecommendedSources()" data-i18n="importRecommended">Import Recommended</button>
+      </div>
+    </div>
+
     <!-- Source list -->
     <div class="section">
       <div class="section-title">
@@ -727,6 +736,8 @@ const translations = {
     aggregationStarted:'Aggregation started', refreshFailed:'Refresh failed',
     importConfig:'Import Config', import:'Import', importing:'Importing...',
     importPlaceholder:'Paste TVBox JSON or URL here...',
+    recommendedSources:'Recommended Sources', importRecommended:'Import Recommended',
+    recommendedAllAdded:'All added', recommendedAdded:'Recommended sources added',
     importMulti:'Multi-repo detected', importSingle:'Single config detected',
     importAdded:'added', importDuplicates:'duplicates', importParseFailed:'Failed to parse',
     nameTransform:'Name Transform', ntPrefix:'Prefix', ntSuffix:'Suffix',
@@ -803,6 +814,8 @@ const translations = {
     aggregationStarted:'聚合已开始', refreshFailed:'刷新失败',
     importConfig:'导入配置', import:'导入', importing:'导入中...',
     importPlaceholder:'粘贴 TVBox JSON 内容或 URL...',
+    recommendedSources:'推荐优质源', importRecommended:'一键导入推荐',
+    recommendedAllAdded:'已全部添加', recommendedAdded:'推荐源已添加',
     importMulti:'检测到多仓', importSingle:'检测到单仓',
     importAdded:'已添加', importDuplicates:'重复跳过', importParseFailed:'解析失败',
     nameTransform:'名称定制', ntPrefix:'前缀', ntSuffix:'后缀',
@@ -883,6 +896,7 @@ async function loadSourceHealth() {
 async function loadAll() {
   await loadSourceHealth();
   loadSources();
+  loadRecommended();
   loadMacCMS();
   loadLives();
   loadStatus();
@@ -995,6 +1009,52 @@ async function addSource() {
 
   btn.textContent = t('add');
   btn.className = 'btn';
+}
+
+// --- Recommended sources ---
+async function loadRecommended() {
+  try {
+    const res = await auth.authFetch('/admin/sources/recommended');
+    if (!res.ok) return;
+    const list = await res.json();
+    const pending = list.filter(item => !item.added);
+    const hint = $('recommendedHint');
+    const btn = $('recommendedBtn');
+    if (hint) {
+      hint.textContent = pending.length
+        ? pending.map(item => item.name + '（' + item.tag + '）').join(' · ')
+        : t('recommendedAllAdded');
+    }
+    if (btn) btn.disabled = pending.length === 0;
+  } catch {
+    // 推荐入口失败不影响主流程
+  }
+}
+
+async function addRecommendedSources() {
+  const btn = $('recommendedBtn');
+  if (btn) {
+    btn.textContent = t('adding');
+    btn.className = 'btn btn-sm loading';
+  }
+  try {
+    const res = await auth.authFetch('/admin/sources/recommended', { method: 'POST' });
+    const d = await res.json();
+    if (res.ok) {
+      toast(t('recommendedAdded') + (d.added ? ' +' + d.added : ''));
+      loadSources();
+      loadRecommended();
+    } else {
+      toast(d.error || t('importFailed'), 'error');
+    }
+  } catch {
+    toast(t('networkError'), 'error');
+  } finally {
+    if (btn) {
+      btn.textContent = t('importRecommended');
+      btn.className = 'btn btn-sm';
+    }
+  }
 }
 
 // --- Remove source ---

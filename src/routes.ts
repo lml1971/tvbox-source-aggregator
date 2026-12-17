@@ -9,6 +9,8 @@ import { logger } from './core/logger';
 import { loadGroupOrder, saveGroupOrder } from './core/group-order';
 import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './core/fetcher';
 import { normalizeUrl } from './core/dedup';
+import { parseSourceInput } from './core/source-url';
+import { RECOMMENDED_SOURCES } from './core/recommended-sources';
 import { decodeConfigResponse } from './core/decoder';
 import { validateMacCMS } from './core/maccms';
 import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls } from './core/jar-proxy';
@@ -334,11 +336,12 @@ export function createApp(deps: AppDeps): Hono {
       url = url.replace(/;pk;.+$/, '');
     }
 
-    try {
-      new URL(url);
-    } catch {
+    // 中文域名、全角符号、零宽字符、省略协议统一清洗
+    const parsedUrl = parseSourceInput(url);
+    if (!parsedUrl) {
       return c.json({ error: 'Invalid URL format' }, 400);
     }
+    url = parsedUrl;
 
     const name = body.name?.trim() || '';
     const raw = await storage.get(KV_MANUAL_SOURCES);
@@ -355,6 +358,51 @@ export function createApp(deps: AppDeps): Hono {
     await storage.put(KV_MANUAL_SOURCES, JSON.stringify(sources));
 
     return c.json({ success: true });
+  });
+
+  // 推荐优质源：中文域名单仓配置，可一键补齐
+  app.get('/admin/sources/recommended', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const raw = await storage.get(KV_MANUAL_SOURCES);
+    const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
+    const existing = new Set(sources.map((s) => normalizeUrl(s.url)));
+    return c.json(RECOMMENDED_SOURCES.map((item) => ({
+      ...item,
+      added: existing.has(normalizeUrl(item.url)),
+    })));
+  });
+
+  app.post('/admin/sources/recommended', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const raw = await storage.get(KV_MANUAL_SOURCES);
+    const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
+    const existing = new Set(sources.map((s) => normalizeUrl(s.url)));
+
+    let added = 0;
+    let duplicates = 0;
+    const addedSources: string[] = [];
+    for (const item of RECOMMENDED_SOURCES) {
+      const url = parseSourceInput(item.url);
+      if (!url) continue;
+      const id = normalizeUrl(url);
+      if (existing.has(id)) {
+        duplicates++;
+        continue;
+      }
+      sources.push({ name: item.name, url });
+      existing.add(id);
+      addedSources.push(url);
+      added++;
+    }
+
+    if (added > 0) {
+      await storage.put(KV_MANUAL_SOURCES, JSON.stringify(sources));
+    }
+    return c.json({ added, duplicates, sources: addedSources });
   });
 
   app.delete('/admin/sources', async (c) => {
@@ -394,23 +442,26 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
 
-    const input = body.input?.trim();
+    let input = body.input?.trim() || '';
     if (!input) return c.json({ error: 'input is required' }, 400);
-
-    // 判断是 URL 还是 JSON 内容
-    const isUrl = /^https?:\/\//i.test(input);
-    let jsonText: string;
-    let sourceUrl: string | null = null;
 
     // 自动提取 ;pk; 密钥
     let configKey: string | undefined;
-    let fetchUrl = input;
+    const pkMatch = input.match(/;pk;(.+)$/);
+    if (pkMatch) {
+      configKey = pkMatch[1];
+      input = input.replace(/;pk;.+$/, '');
+    }
+
+    // 判断是 URL 还是 JSON 内容（支持中文域名与省略协议的写法）
+    const looksLikeJson = /^[{\[]/.test(input);
+    const parsedUrl = looksLikeJson ? null : parseSourceInput(input);
+    const isUrl = !!parsedUrl;
+    let jsonText: string;
+    let sourceUrl: string | null = null;
+
     if (isUrl) {
-      const pkMatch = input.match(/;pk;(.+)$/);
-      if (pkMatch) {
-        configKey = pkMatch[1];
-        fetchUrl = input.replace(/;pk;.+$/, '');
-      }
+      const fetchUrl = parsedUrl!;
       sourceUrl = fetchUrl;
       try {
         const resp = await fetch(fetchUrl, {

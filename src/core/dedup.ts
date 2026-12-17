@@ -1,13 +1,15 @@
 // 去重逻辑
 
 import type { TVBoxSite, TVBoxParse, TVBoxLive, TVBoxDoh, TVBoxRule, ParseProbeResult } from './types';
+import { cleanUrlText } from './source-url';
 
 /**
  * URL 规范化：统一协议/host 小写、去默认端口、去尾部斜杠、去 fragment
+ * 中文域名经 URL 解析后统一为 punycode，保证同一地址的不同写法可以合并。
  */
 export function normalizeUrl(url: string): string {
   try {
-    const u = new URL(url);
+    const u = new URL(cleanUrlText(url));
     const auth = u.username || u.password
       ? `${u.username}${u.password ? `:${u.password}` : ''}@`
       : '';
@@ -19,7 +21,7 @@ export function normalizeUrl(url: string): string {
     if (u.search) normalized += u.search;
     return normalized;
   } catch {
-    return url.trim().replace(/\/+$/, '');
+    return cleanUrlText(url).replace(/\/+$/, '');
   }
 }
 
