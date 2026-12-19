@@ -682,7 +682,7 @@ ${sharedStyles}
         </label>
         <span class="status-text" id="autoCleanStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
       </div>
-      <div style="margin-top:6px;font-size:0.8rem;color:var(--text-dim)" data-i18n="siteProbeDesc">Deep mode checks type0/type1 content validity. Failed sites get [⚠] marker after 3 failures.</div>
+      <div style="margin-top:6px;font-size:0.8rem;color:var(--text-dim)" data-i18n="siteProbeDesc">Deep mode validates CMS categories, remote APIs/rules and shared JAR dependencies. Failed sites are filtered.</div>
     </div>
 
     <!-- 过滤规则 -->
@@ -841,7 +841,7 @@ const translations = {
     siteProbeTitle:'Site Probe & Auto Clean', probeDepthLabel:'Probe depth:',
     probeDeep:'Deep (validate content)', probeShallow:'Shallow (HTTP only)',
     autoCleanLabel:'Auto-blacklist after 5 consecutive failures (max 5/run)',
-    siteProbeDesc:'Deep mode checks type0/type1 content validity. Failed sites get [⚠] marker after 3 failures.',
+    siteProbeDesc:'Deep mode validates CMS categories, remote APIs/rules and shared JAR dependencies. Failed sites are filtered; recurrent failures get [⚠].',
     footer:'TVBox Source Aggregator &middot; Admin Console',
   },
   zh: {
@@ -930,7 +930,7 @@ const translations = {
     siteProbeTitle:'站点验活与自动清理', probeDepthLabel:'验活深度：',
     probeDeep:'深度（验证内容有效性）', probeShallow:'浅层（仅 HTTP 可达）',
     autoCleanLabel:'连续失败 5 次自动屏蔽（每次最多 5 个）',
-    siteProbeDesc:'深度模式会检查 type0/type1 站点是否返回有效内容。连续失败 3 次的站点会被标记 [⚠]。',
+    siteProbeDesc:'深度模式验证 CMS 分类、远程 API/规则及共享 JAR 依赖；失败站点会被过滤，连续失败 3 次会标记 [⚠]。',
     footer:'TVBox 源聚合器 &middot; 管理控制台',
   }
 };

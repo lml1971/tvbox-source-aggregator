@@ -315,9 +315,9 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     logger.info('aggregation', 'Step 5.7: No cloud credentials configured, skipping');
   }
 
-  // Step 6: 站点验活 + 不可达过滤 + name 标记（CF 和 Node.js 统一）
+  // Step 6: 全类型站点验活 + CMS 分类/远程依赖深度验证 + 失败过滤
   const probeDepthRaw = await storage.get(KV_SITE_PROBE_DEPTH);
-  const probeDeep = probeDepthRaw !== 'shallow' && !config.workerBaseUrl; // CF Worker 强制 shallow
+  const probeDeep = probeDepthRaw !== 'shallow';
   let siteProbeMap: Map<string, SiteProbeResult> = new Map();
   let siteSpeedMap: Map<string, number | null> = new Map();
 
@@ -325,7 +325,13 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     logger.info('aggregation', 'Step 6: Speed test disabled, skipping');
   } else if (merged.sites && merged.sites.length > 0) {
     logger.infoFields('aggregation', 'Step 6: site probe', { depth: probeDeep ? 'deep' : 'shallow' });
-    siteProbeMap = await batchSiteSpeedTest(merged.sites, config.siteTimeoutMs, probeDeep);
+    siteProbeMap = await batchSiteSpeedTest(
+      merged.sites,
+      config.siteTimeoutMs,
+      probeDeep,
+      merged.spider,
+      config.workerBaseUrl || config.localBaseUrl,
+    );
 
     // 提取纯 speedMs map 供后续 dedup 使用
     for (const [key, probe] of siteProbeMap) {

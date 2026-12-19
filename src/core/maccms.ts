@@ -1,5 +1,7 @@
 // MacCMS 源验证与 TVBoxSite 转换
 
+import { TVBOX_UA } from './config';
+import { validateCMSResponse } from './speedtest';
 import type { MacCMSSourceEntry, TVBoxSite } from './types';
 
 export interface MacCMSValidation {
@@ -8,8 +10,8 @@ export interface MacCMSValidation {
 }
 
 /**
- * 验证单个 MacCMS API 可用性，返回结果和延迟
- * 发 ?ac=list 请求，检查响应包含 class 或 list 字段
+ * 验证单个 MacCMS API 可用性，返回结果和延迟。
+ * 发 ?ac=list 请求，要求响应包含结构完整的分类。
  */
 export async function validateMacCMS(
   api: string,
@@ -17,24 +19,23 @@ export async function validateMacCMS(
 ): Promise<MacCMSValidation> {
   const url = api.includes('?') ? `${api}&ac=list` : `${api}?ac=list`;
   const start = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    const resp = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': TVBOX_UA },
+    });
     const speedMs = Date.now() - start;
-
     if (!resp.ok) return { ok: false, speedMs };
 
-    const data = (await resp.json()) as Record<string, unknown>;
-    // MacCMS 标准响应包含 class（分类）或 list（视频列表）
-    const ok = !!(data && (data.class || data.list));
-    return { ok, speedMs };
+    const body = await resp.text();
+    return { ok: validateCMSResponse(1, body), speedMs: Date.now() - start };
   } catch {
     return { ok: false, speedMs: Date.now() - start };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
