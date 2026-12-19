@@ -13,7 +13,7 @@ import { parseSourceInput, parseSourceListText } from './core/source-url';
 import { previewSourceImport, importSelectedSources, type SourceImportEntry } from './core/source-import';
 import { applyContentPreferences, loadContentPreferences, normalizeContentPreferences } from './core/content-preferences';
 import { RECOMMENDED_SOURCES } from './core/recommended-sources';
-import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteSelection } from './core/site-optimizer';
+import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteOrder, saveSiteSelection } from './core/site-optimizer';
 import { decodeConfigResponse } from './core/decoder';
 import { validateMacCMS } from './core/maccms';
 import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls, KV_JAR_PREFIX } from './core/jar-proxy';
