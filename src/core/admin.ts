@@ -175,6 +175,31 @@ ${sharedStyles}
   margin-bottom:8px;
 }
 
+/* Batch source import */
+.import-upload{padding:16px;border:1px dashed var(--border-glow);border-radius:6px;background:var(--surface-2);text-align:center;cursor:pointer;transition:border-color 0.2s,background 0.2s;margin-bottom:10px}
+.import-upload:hover,.import-upload.dragging{border-color:var(--green);background:var(--green-dim)}
+.import-upload strong{display:block;color:var(--text-bright);font-size:0.85rem;margin-bottom:4px}
+.import-upload span{font-family:var(--mono);font-size:0.68rem;color:var(--text-dim);word-break:break-all}
+.import-preview-panel{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.import-preview-summary{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--mono);font-size:0.7rem;color:var(--text-dim);margin-bottom:10px}
+.import-preview-summary strong{color:var(--text-bright)}
+.import-preview-list{max-height:420px;overflow:auto;border:1px solid var(--border);border-radius:6px;margin:10px 0}
+.import-preview-head,.import-preview-row{display:grid;grid-template-columns:30px minmax(140px,0.8fr) minmax(220px,1.5fr) 86px;gap:8px;align-items:center;padding:8px 10px}
+.import-preview-head{position:sticky;top:0;background:var(--surface-2);font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);z-index:1}
+.import-preview-row{border-top:1px solid var(--border);font-size:0.75rem}
+.import-preview-row.duplicate,.import-preview-row.invalid{opacity:0.62}
+.import-preview-row.added{background:var(--green-dim)}
+.import-preview-name{color:var(--text-bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.import-preview-url{font-family:var(--mono);font-size:0.63rem;color:var(--text-dim);word-break:break-all}
+.import-preview-reason{display:block;color:var(--red);font-size:0.62rem;margin-top:3px}
+.import-status{font-family:var(--mono);font-size:0.65rem;color:var(--text-dim)}
+.import-status.ready{color:var(--green)}.import-status.duplicate{color:var(--amber)}.import-status.invalid,.import-status.failed{color:var(--red)}
+.import-progress{display:none;margin:12px 0}
+.import-progress-track{height:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:5px;overflow:hidden}
+.import-progress-bar{height:100%;width:0;background:var(--green);transition:width 0.2s}
+.import-progress-text{font-family:var(--mono);font-size:0.68rem;color:var(--text-dim);margin-top:5px}
+@media(max-width:650px){.import-preview-head{display:none}.import-preview-row{grid-template-columns:26px minmax(0,1fr) 76px}.import-preview-url{grid-column:2 / 4}.import-preview-name{white-space:normal}}
+
 /* Batch textarea */
 .batch-textarea{
   width:100%;
@@ -338,21 +363,51 @@ ${sharedStyles}
         <input class="name-input" type="text" id="addConfigKey" placeholder="Config Key (optional, for AES ECB)">
         <button class="btn" id="addBtn" onclick="addSource()" data-i18n="add">Add</button>
       </div>
-      <!-- Import (collapsible) -->
-      <div class="collapsible-toggle" onclick="toggleCollapsible(this)" data-i18n="importConfig">Import Config</div>
-      <div class="collapsible-body">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-          <select id="importTemplate" class="nt-input" style="width:auto;min-width:170px">
-            <option value="single" data-i18n-text="tplSingle">Single config</option>
-            <option value="multi" data-i18n-text="tplMulti">Multi-repo index</option>
-            <option value="list" data-i18n-text="tplList">Source URL list</option>
-          </select>
-          <button class="btn btn-sm" onclick="insertImportTemplate()" data-i18n="insertTemplate">Insert Template</button>
+    </div>
+
+    <!-- Full graphical batch import -->
+    <div class="section" id="batchImportPanel">
+      <div class="section-title" data-i18n="batchPanelTitle">Batch Import Sources</div>
+      <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:10px" data-i18n="batchPanelDesc">Upload or paste configs, preview each source, then import only the selected entries.</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+        <select id="importTemplate" class="nt-input" style="width:auto;min-width:170px">
+          <option value="single" data-i18n-text="tplSingle">Single config</option>
+          <option value="multi" data-i18n-text="tplMulti">Multi-repo index</option>
+          <option value="list" data-i18n-text="tplList">Source URL list</option>
+        </select>
+        <button class="btn btn-sm" id="importTemplateBtn" onclick="insertImportTemplate()" data-i18n="insertTemplate">Insert Template</button>
+      </div>
+      <div class="import-upload" id="importUploadZone" onclick="$('importFile').click()" ondragover="event.preventDefault();this.classList.add('dragging')" ondragleave="this.classList.remove('dragging')" ondrop="dropImportFile(event)">
+        <strong data-i18n="uploadImportFile">Choose or drop a JSON/TXT file</strong>
+        <span id="importFileName" data-i18n="uploadImportHint">Maximum 2 MiB; content is read locally before preview</span>
+      </div>
+      <input type="file" id="importFile" accept=".json,.txt,.list,application/json,text/plain" style="display:none" onchange="handleImportFile(this)">
+      <textarea id="importInput" class="import-textarea" placeholder="Paste TVBox JSON, multi-repo URL, or one source per line..." data-i18n-placeholder="importPlaceholder" oninput="invalidateImportPreview()"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-sm" id="importPreviewBtn" onclick="previewImportSources()" data-i18n="previewSources">Generate preview</button>
+        <button class="btn btn-sm" id="importClearBtn" onclick="clearImportPanel()" data-i18n="clear">Clear</button>
+        <span class="status-text" id="importResult" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+
+      <div class="import-preview-panel" id="importPreviewPanel" style="display:none">
+        <div class="import-preview-summary">
+          <span><strong id="importReadyCount">0</strong> <span data-i18n="importReady">Ready</span></span>
+          <span><strong id="importDuplicateCount">0</strong> <span data-i18n="importDuplicates">Duplicates</span></span>
+          <span><strong id="importInvalidCount">0</strong> <span data-i18n="importInvalid">Invalid</span></span>
+          <span><strong id="importSelectedCount">0</strong> <span data-i18n="importSelected">Selected</span></span>
         </div>
-        <textarea id="importInput" class="import-textarea" placeholder="Paste TVBox JSON or URL here..." data-i18n-placeholder="importPlaceholder"></textarea>
-        <div style="display:flex;gap:8px;align-items:center">
-          <button class="btn btn-sm" id="importBtn" onclick="importConfig()" data-i18n="import">Import</button>
-          <span class="status-text" id="importResult" style="font-family:var(--mono);font-size:0.75rem"></span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-sm" id="importSelectAllBtn" onclick="setAllImportEntries(true)" data-i18n="selectAll">Select all</button>
+          <button class="btn btn-sm" id="importDeselectAllBtn" onclick="setAllImportEntries(false)" data-i18n="deselectAll">Deselect all</button>
+          <button class="btn btn-sm" id="importSelectedBtn" onclick="importSelectedPreviewSources()" data-i18n="importSelectedAction">Import selected</button>
+        </div>
+        <div class="import-preview-list">
+          <div class="import-preview-head"><span></span><span data-i18n="sqName">Name</span><span>URL / API</span><span data-i18n="sqReason">Status</span></div>
+          <div id="importPreviewRows"></div>
+        </div>
+        <div class="import-progress" id="importProgress">
+          <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="importProgressTrack"><div class="import-progress-bar" id="importProgressBar"></div></div>
+          <div class="import-progress-text" id="importProgressText">0 / 0</div>
         </div>
       </div>
     </div>
@@ -849,7 +904,13 @@ const translations = {
     allFieldsRequired:'All fields required', importFailed:'Import failed',
     aggregationStarted:'Aggregation started', refreshFailed:'Refresh failed',
     importConfig:'Import Config', import:'Import', importing:'Importing...',
-    importPlaceholder:'Paste TVBox JSON or URL here...',
+    importPlaceholder:'Paste TVBox JSON, multi-repo URL, or one source per line...',
+    batchPanelTitle:'Batch Import Sources', batchPanelDesc:'Upload or paste configs, preview each source, then import only the selected entries.',
+    uploadImportFile:'Choose or drop a JSON/TXT file', uploadImportHint:'Maximum 2 MiB; content is read locally before preview',
+    previewSources:'Generate preview', previewing:'Generating preview...', clear:'Clear',
+    importReady:'Ready', importSelected:'Selected', importSelectedAction:'Import selected', importNoSelection:'Select at least one ready entry',
+    importProgress:'Progress', importComplete:'Import complete', importTooLarge:'File exceeds 2 MiB', importReadFailed:'Failed to read file', importPreviewFailed:'Preview failed',
+    importInline:'Inline JSON', importStatusReady:'Ready', importStatusDuplicate:'Duplicate', importStatusInvalid:'Invalid', importStatusAdded:'Added', importStatusFailed:'Failed',
     recommendedSources:'Recommended Sources', importRecommended:'Import Recommended',
     recommendedAllAdded:'All added', recommendedAdded:'Recommended sources added',
     tplSingle:'Single config', tplMulti:'Multi-repo index', tplList:'Source URL list',
@@ -946,7 +1007,13 @@ const translations = {
     allFieldsRequired:'所有字段必填', importFailed:'导入失败',
     aggregationStarted:'聚合已开始', refreshFailed:'刷新失败',
     importConfig:'导入配置', import:'导入', importing:'导入中...',
-    importPlaceholder:'粘贴 TVBox JSON 内容或 URL...',
+    importPlaceholder:'粘贴 TVBox JSON、多仓地址，或每行一个聚合源...',
+    batchPanelTitle:'批量导入聚合源', batchPanelDesc:'上传或粘贴配置后逐条预览，只导入勾选的聚合源。',
+    uploadImportFile:'选择或拖入 JSON / TXT 文件', uploadImportHint:'最大 2 MiB；文件先在本地读取，再生成预览',
+    previewSources:'生成逐条预览', previewing:'正在生成预览...', clear:'清空',
+    importReady:'可导入', importSelected:'已勾选', importSelectedAction:'导入选中项', importNoSelection:'请至少勾选一条可导入的源',
+    importProgress:'导入进度', importComplete:'导入完成', importTooLarge:'文件超过 2 MiB', importReadFailed:'文件读取失败', importPreviewFailed:'预览失败',
+    importInline:'内联 JSON', importStatusReady:'可导入', importStatusDuplicate:'重复', importStatusInvalid:'无效', importStatusAdded:'已添加', importStatusFailed:'失败',
     recommendedSources:'推荐优质源', importRecommended:'一键导入推荐',
     recommendedAllAdded:'已全部添加', recommendedAdded:'推荐源已添加',
     tplSingle:'单仓配置', tplMulti:'多仓索引', tplList:'源地址列表',
@@ -1234,6 +1301,7 @@ function insertImportTemplate() {
   };
 
   $('importInput').value = templates[kind] || '';
+  invalidateImportPreview();
   $('importInput').focus();
   toast(t('templateInserted'));
 }
@@ -1717,50 +1785,224 @@ async function removeLive(url) {
   } catch { toast(t('networkError'), 'error'); }
 }
 
-// --- Import Config ---
-async function importConfig() {
+// --- Graphical batch source import ---
+let importEntries = [];
+let importRunning = false;
+
+function handleImportFile(input) {
+  const file = input.files && input.files[0];
+  if (file) readImportFile(file);
+  input.value = '';
+}
+
+function dropImportFile(event) {
+  event.preventDefault();
+  $('importUploadZone').classList.remove('dragging');
+  if (importRunning) return;
+  const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  if (file) readImportFile(file);
+}
+
+async function readImportFile(file) {
+  if (file.size > 2 * 1024 * 1024) {
+    toast(t('importTooLarge'), 'error');
+    return;
+  }
+  try {
+    const text = await file.text();
+    $('importInput').value = text;
+    $('importFileName').textContent = file.name + ' · ' + file.size + ' B';
+    invalidateImportPreview();
+    await previewImportSources();
+  } catch {
+    toast(t('importReadFailed'), 'error');
+  }
+}
+
+function invalidateImportPreview() {
+  if (importRunning) return;
+  importEntries = [];
+  $('importPreviewPanel').style.display = 'none';
+  $('importProgress').style.display = 'none';
+  $('importResult').textContent = '';
+}
+
+function clearImportPanel() {
+  if (importRunning) return;
+  $('importInput').value = '';
+  $('importFile').value = '';
+  $('importFileName').textContent = t('uploadImportHint');
+  invalidateImportPreview();
+  $('importInput').focus();
+}
+
+async function previewImportSources() {
+  if (importRunning) return;
   const input = $('importInput').value.trim();
   if (!input) { $('importInput').focus(); return; }
-
-  const btn = $('importBtn');
+  const btn = $('importPreviewBtn');
   const result = $('importResult');
-  btn.textContent = t('importing');
-  btn.className = 'btn btn-sm loading';
+  $('importProgress').style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = t('previewing');
   result.textContent = '';
-
+  result.className = 'status-text';
   try {
-    const res = await auth.authFetch('/admin/sources/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ input })
+    const res = await auth.authFetch('/admin/sources/import/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input })
     });
     const d = await res.json();
-    if (res.ok) {
-      const typeLabel = d.type === 'batch' ? t('tplList')
-        : d.type === 'multi' ? t('importMulti') : t('importSingle');
-      let text = typeLabel + ': ' + d.added + ' ' + t('importAdded')
-        + (d.duplicates > 0 ? ', ' + d.duplicates + ' ' + t('importDuplicates') : '')
-        + (d.invalid > 0 ? ', ' + d.invalid + ' ' + t('importInvalid') : '');
-      if (Array.isArray(d.invalidLines) && d.invalidLines.length > 0) {
-        text += ' (' + d.invalidLines.slice(0, 3).join(' / ') + ')';
-      }
-      result.textContent = text;
-      result.className = 'status-text success';
-      if (d.added > 0) {
-        $('importInput').value = '';
-        loadSources();
-      }
-    } else {
-      result.textContent = d.error || t('importParseFailed');
-      result.className = 'status-text error';
-    }
-  } catch {
-    result.textContent = t('networkError');
+    if (!res.ok) throw new Error(d.error || t('importPreviewFailed'));
+    importEntries = (d.entries || []).map(entry => ({
+      ...entry,
+      selected: entry.status === 'ready',
+      resultStatus: '',
+      importError: '',
+    }));
+    renderImportPreview();
+    result.textContent = (d.ready || 0) + ' ' + t('importReady')
+      + (d.duplicates ? ' · ' + d.duplicates + ' ' + t('importDuplicates') : '')
+      + (d.invalid ? ' · ' + d.invalid + ' ' + t('importInvalid') : '');
+  } catch (e) {
+    importEntries = [];
+    renderImportPreview();
+    result.textContent = e.message || t('importPreviewFailed');
     result.className = 'status-text error';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t('previewSources');
+  }
+}
+
+function importStatusLabel(state) {
+  const key = state.charAt(0).toUpperCase() + state.slice(1);
+  return t('importStatus' + key);
+}
+
+function renderImportPreview() {
+  const panel = $('importPreviewPanel');
+  panel.style.display = importEntries.length ? 'block' : 'none';
+  const ready = importEntries.filter(entry => entry.status === 'ready' && !entry.resultStatus).length;
+  const duplicates = importEntries.filter(entry => entry.status === 'duplicate').length;
+  const invalid = importEntries.filter(entry => entry.status === 'invalid').length;
+  $('importReadyCount').textContent = ready;
+  $('importDuplicateCount').textContent = duplicates;
+  $('importInvalidCount').textContent = invalid;
+  $('importPreviewRows').innerHTML = importEntries.map((entry, index) => {
+    const state = entry.resultStatus || (entry.importError ? 'failed' : entry.status);
+    const selectable = entry.status === 'ready' && !entry.resultStatus && !importRunning;
+    const checked = selectable && entry.selected;
+    const address = entry.kind === 'inline' ? t('importInline') : entry.url;
+    const reason = entry.importError || entry.reason;
+    return '<div class="import-preview-row ' + esc(state) + '">'
+      + '<input type="checkbox" data-index="' + index + '" onchange="toggleImportEntry(this)"'
+      + (checked ? ' checked' : '') + (selectable ? '' : ' disabled') + '>'
+      + '<div class="import-preview-name">' + esc(entry.name || 'Imported') + '</div>'
+      + '<div class="import-preview-url">' + esc(address || '—') + (reason ? '<span class="import-preview-reason">' + esc(reason) + '</span>' : '') + '</div>'
+      + '<span class="import-status ' + esc(state) + '">' + esc(importStatusLabel(state)) + '</span></div>';
+  }).join('');
+  $('importSelectAllBtn').disabled = importRunning || ready === 0;
+  $('importDeselectAllBtn').disabled = importRunning || ready === 0;
+  $('importInput').disabled = importRunning;
+  $('importPreviewBtn').disabled = importRunning;
+  $('importFile').disabled = importRunning;
+  $('importTemplateBtn').disabled = importRunning;
+  $('importClearBtn').disabled = importRunning;
+  $('importUploadZone').style.pointerEvents = importRunning ? 'none' : 'auto';
+  updateImportSelection();
+}
+
+function updateImportSelection() {
+  const selected = importEntries.filter(entry => entry.status === 'ready' && !entry.resultStatus && entry.selected).length;
+  $('importSelectedCount').textContent = selected;
+  $('importSelectedBtn').disabled = importRunning || selected === 0;
+}
+
+function toggleImportEntry(input) {
+  const entry = importEntries[Number(input.dataset.index)];
+  if (!entry || importRunning) return;
+  entry.selected = input.checked;
+  updateImportSelection();
+}
+
+function setAllImportEntries(selected) {
+  if (importRunning) return;
+  importEntries.forEach(entry => {
+    if (entry.status === 'ready' && !entry.resultStatus) entry.selected = selected;
+  });
+  renderImportPreview();
+}
+
+function setImportProgress(processed, total) {
+  const percent = total ? Math.round(processed * 100 / total) : 0;
+  $('importProgress').style.display = total ? 'block' : 'none';
+  $('importProgressBar').style.width = percent + '%';
+  $('importProgressTrack').setAttribute('aria-valuenow', String(percent));
+  $('importProgressText').textContent = t('importProgress') + ': ' + processed + ' / ' + total + ' (' + percent + '%)';
+}
+
+async function importSelectedPreviewSources() {
+  if (importRunning) return;
+  const selected = importEntries.filter(entry => entry.status === 'ready' && !entry.resultStatus && entry.selected);
+  if (!selected.length) {
+    toast(t('importNoSelection'), 'error');
+    return;
   }
 
-  btn.textContent = t('import');
-  btn.className = 'btn btn-sm';
+  importRunning = true;
+  importEntries.forEach(entry => { entry.importError = ''; });
+  setImportProgress(0, selected.length);
+  renderImportPreview();
+  let added = 0;
+  let duplicates = 0;
+  let failed = 0;
+  let processed = 0;
+
+  for (const entry of selected) {
+    try {
+      const res = await auth.authFetch('/admin/sources/import/selected', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: [entry] })
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || t('importFailed'));
+      const detail = d.details && d.details[0];
+      if (!detail) throw new Error(t('importFailed'));
+      if (detail.status === 'added') {
+        entry.resultStatus = 'added';
+        entry.selected = false;
+        if (detail.url) entry.url = detail.url;
+        added++;
+      } else if (detail.status === 'duplicate') {
+        entry.status = 'duplicate';
+        entry.reason = detail.reason || '';
+        entry.selected = false;
+        duplicates++;
+      } else {
+        entry.status = 'invalid';
+        entry.reason = detail.reason || t('importFailed');
+        entry.selected = false;
+        failed++;
+      }
+    } catch (e) {
+      entry.importError = e.message || t('networkError');
+      failed++;
+    }
+    processed++;
+    setImportProgress(processed, selected.length);
+    renderImportPreview();
+  }
+
+  importRunning = false;
+  renderImportPreview();
+  const result = $('importResult');
+  result.textContent = t('importComplete') + ': ' + added + ' ' + t('importAdded')
+    + (duplicates ? ' · ' + duplicates + ' ' + t('importDuplicates') : '')
+    + (failed ? ' · ' + failed + ' ' + t('importStatusFailed') : '');
+  result.className = 'status-text ' + (failed ? 'error' : 'success');
+  if (added > 0) {
+    loadSources();
+    loadRecommended();
+  }
 }
 
 // --- Name Transform ---

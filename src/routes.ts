@@ -10,6 +10,7 @@ import { loadGroupOrder, saveGroupOrder } from './core/group-order';
 import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './core/fetcher';
 import { normalizeUrl } from './core/dedup';
 import { parseSourceInput, parseSourceListText } from './core/source-url';
+import { previewSourceImport, importSelectedSources, type SourceImportEntry } from './core/source-import';
 import { RECOMMENDED_SOURCES } from './core/recommended-sources';
 import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteSelection } from './core/site-optimizer';
 import { decodeConfigResponse } from './core/decoder';
@@ -430,7 +431,43 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ success: true });
   });
 
-  // ─── JSON 导入 ─────────────────────────────────────────
+  // ─── 图形化批量导入：预览与选中项写入 ─────────────────
+  const IMPORT_CONTENT_LIMIT = 2 * 1024 * 1024;
+
+  app.post('/admin/sources/import/preview', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    let body: { input?: unknown };
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    if (typeof body.input !== 'string' || !body.input.trim()) return c.json({ error: 'input is required' }, 400);
+    if (body.input.length > IMPORT_CONTENT_LIMIT) return c.json({ error: 'Import content exceeds 2 MiB' }, 413);
+
+    const raw = await storage.get(KV_MANUAL_SOURCES);
+    const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
+    const preview = await previewSourceImport(body.input, sources, config.fetchTimeoutMs);
+    if (preview.entries.length > 1000) return c.json({ error: 'Too many entries (max 1000)' }, 413);
+    return c.json(preview);
+  });
+
+  app.post('/admin/sources/import/selected', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
+    let body: { entries?: Array<Partial<SourceImportEntry>> };
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    if (!Array.isArray(body.entries) || body.entries.length === 0 || body.entries.length > 500) {
+      return c.json({ error: 'entries must contain 1 to 500 items' }, 400);
+    }
+    if (body.entries.some(entry =>
+      (typeof entry.content === 'string' && entry.content.length > IMPORT_CONTENT_LIMIT)
+      || (typeof entry.url === 'string' && entry.url.length > 4096)
+      || (typeof entry.name === 'string' && entry.name.length > 500)
+    )) {
+      return c.json({ error: 'Import entry exceeds size limit' }, 413);
+    }
+    const result = await importSelectedSources(storage, body.entries);
+    return c.json({ success: true, ...result });
+  });
+
+  // ─── JSON 导入（兼容原接口）────────────────────────────
   app.post('/admin/sources/import', async (c) => {
     if (!verifyAdmin(c.req.raw, config)) {
       return c.json({ error: 'Unauthorized' }, 401);

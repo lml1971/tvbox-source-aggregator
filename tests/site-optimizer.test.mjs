@@ -105,8 +105,12 @@ test('管理台操作使用持久快照立即重算输出，并保留用户选�
   assert.ok(await storage.get('site_optimize_snapshot'));
 });
 
-test('管理台包含聚合优化界面，脚本可解析且静态元素 ID 不重复', () => {
+test('管理台包含优化和批量导入界面，脚本可解析且静态元素 ID 不重复', () => {
   assert.match(adminHtml, /id="panelOptimize"/);
+  assert.match(adminHtml, /id="batchImportPanel"/);
+  assert.match(adminHtml, /id="importFile"/);
+  assert.match(adminHtml, /id="importPreviewRows"/);
+  assert.match(adminHtml, /id="importProgressBar"/);
   assert.match(adminHtml, /id="siteSelectionList"/);
   assert.match(adminHtml, /id="similarGroups"/);
   assert.match(adminHtml, /id="cloudKindGrid"/);
