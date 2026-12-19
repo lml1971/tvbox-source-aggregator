@@ -1720,27 +1720,28 @@ export function createApp(deps: AppDeps): Hono {
   async function patchMergedConfig(): Promise<void> {
     const fullRaw = await storage.get(KV_MERGED_CONFIG_FULL);
     if (!fullRaw) return;
-    const blacklist = await loadBlacklist(storage);
-    const hasBlacklist = blacklist.sites.length > 0 || blacklist.parses.length > 0 || blacklist.lives.length > 0 || blacklist.regexRules.some(r => r.enabled);
 
-    let result: TVBoxConfig;
-    if (!hasBlacklist) {
-      result = JSON.parse(fullRaw);
-    } else {
-      const fullConfig: TVBoxConfig = JSON.parse(fullRaw);
-      const { config: filtered } = await applyBlacklist(fullConfig, blacklist);
-      result = filtered;
-    }
-
-    // 保留当前已合并的 Native lives（避免回退到 FongMi 格式）
+    let current: TVBoxConfig | null = null;
     const currentRaw = await storage.get(KV_MERGED_CONFIG);
     if (currentRaw) {
-      try {
-        const current: TVBoxConfig = JSON.parse(currentRaw);
-        if (Array.isArray(current.lives) && current.lives.length > 0 && current.lives[0]?.group) {
-          result.lives = current.lives;
-        }
-      } catch { /* ignore parse error */ }
+      try { current = JSON.parse(currentRaw) as TVBoxConfig; } catch { /* ignore parse error */ }
+    }
+
+    // 当前配置已包含验活、手动选择、相似合并和网盘归类结果，禁止从 full 恢复这些站点。
+    const base: TVBoxConfig = JSON.parse(fullRaw);
+    if (current) {
+      if (Array.isArray(current.sites)) base.sites = current.sites;
+      if (Array.isArray(current.lives) && current.lives.length > 0 && current.lives[0]?.group) {
+        base.lives = current.lives;
+      }
+    }
+
+    const blacklist = await loadBlacklist(storage);
+    const hasBlacklist = blacklist.sites.length > 0 || blacklist.parses.length > 0 || blacklist.lives.length > 0 || blacklist.regexRules.some(r => r.enabled);
+    let result = base;
+    if (hasBlacklist) {
+      const { config: filtered } = await applyBlacklist(base, blacklist);
+      result = filtered;
     }
 
     // 重新应用 JAR proxy rewrite（与 aggregator Step 7 一致）
