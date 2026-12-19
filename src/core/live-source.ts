@@ -4,7 +4,7 @@ import type { LiveSourceEntry, TVBoxLive } from './types';
 import type { Storage } from '../storage/interface';
 import { LIVE_PROXY_TTL } from './config';
 
-const KV_LIVE_PREFIX = 'live:';
+export const KV_LIVE_PREFIX = 'live:';
 
 /**
  * 为 URL 生成短 key：SHA-256 取前 16 位 hex

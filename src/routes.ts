@@ -3,7 +3,7 @@
 import { Hono } from 'hono';
 import type { Storage } from './storage/interface';
 import type { AppConfig, SourceEntry, MacCMSSourceEntry, LiveSourceEntry, NameTransformConfig, EdgeProxyConfig } from './core/types';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_DEDUP_CONFIG, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, KV_SMART_BASE_URL_ENABLED, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SITE_HEALTH_MAP, KV_SOURCE_URLS, KV_SOURCE_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, KV_SMART_BASE_URL_ENABLED, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SITE_HEALTH_MAP, KV_SOURCE_URLS, KV_SOURCE_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE, KV_CHANNEL_PROBE_STATUS, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT, KV_SITE_OPTIMIZE_SNAPSHOT } from './core/config';
 import { getRequestBaseUrl, applyBaseUrlPlaceholder, assertHostAllowed } from './core/base-url';
 import { logger } from './core/logger';
 import { loadGroupOrder, saveGroupOrder } from './core/group-order';
@@ -11,12 +11,12 @@ import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './c
 import { normalizeUrl } from './core/dedup';
 import { parseSourceInput, parseSourceListText } from './core/source-url';
 import { RECOMMENDED_SOURCES } from './core/recommended-sources';
-import { summarizeCloudDriveSites } from './core/cloud-drive';
+import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteSelection } from './core/site-optimizer';
 import { decodeConfigResponse } from './core/decoder';
 import { validateMacCMS } from './core/maccms';
-import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls } from './core/jar-proxy';
+import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls, KV_JAR_PREFIX } from './core/jar-proxy';
 import { BASE_URL_PLACEHOLDER } from './core/config';
-import { lookupLiveUrl } from './core/live-source';
+import { lookupLiveUrl, KV_LIVE_PREFIX } from './core/live-source';
 import { adminHtml } from './core/admin';
 import { dashboardHtml } from './core/dashboard';
 import { configEditorHtml } from './core/config-editor';
@@ -1799,40 +1799,102 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ success: true, ...cfg });
   });
 
+  // ─── 聚合后站点优化 ────────────────────────────────────
+  app.get('/admin/site-optimizer', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    const resolved = await resolveSiteOptimization(storage);
+    if (!resolved) {
+      return c.json({ available: false, candidates: [], similarGroups: [], cloudGroups: [] });
+    }
+
+    const excluded = new Set(resolved.excludedKeys);
+    return c.json({
+      available: true,
+      updatedAt: resolved.snapshot.updatedAt || null,
+      fallback: !resolved.snapshot.updatedAt,
+      dedup: resolved.dedup,
+      cloudMode: resolved.cloudMode,
+      candidates: resolved.result.candidates.map(site => ({ ...site, selected: !excluded.has(site.key) })),
+      similarGroups: resolved.result.similarGroups.map(group => ({
+        id: group.id,
+        recommendedKey: group.recommendedKey,
+        selectedKey: group.selectedKey,
+        sites: group.sites.map(site => ({
+          key: site.key,
+          name: site.name || site.key,
+          api: site.api,
+          type: site.type,
+          speedMs: group.speedMs[site.key] ?? null,
+        })),
+      })),
+      cloudGroups: resolved.result.cloudGroups,
+      cloudSummary: resolved.result.cloudSummary,
+      totals: {
+        base: resolved.snapshot.sites.length,
+        candidates: resolved.result.candidates.length,
+        output: resolved.result.sites.length,
+        excluded: resolved.result.candidates.filter(site => excluded.has(site.key)).length,
+        similarGroups: resolved.result.similarGroups.length,
+        cloud: resolved.result.cloudSummary.total,
+      },
+    });
+  });
+
+  app.put('/admin/site-optimizer/selection', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
+    let body: { excludedKeys?: unknown };
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    if (!Array.isArray(body.excludedKeys) || body.excludedKeys.length > 5000) {
+      return c.json({ error: 'excludedKeys must be an array with at most 5000 items' }, 400);
+    }
+    const resolved = await resolveSiteOptimization(storage);
+    if (!resolved) return c.json({ error: 'No aggregated sites yet' }, 404);
+    const candidateKeys = new Set(resolved.result.candidates.map(site => site.key));
+    const excludedKeys = [...new Set(body.excludedKeys.filter((key): key is string => typeof key === 'string' && candidateKeys.has(key)))];
+    await saveSiteSelection(storage, excludedKeys);
+    const applied = await applySiteOptimization(storage);
+    return c.json({ success: true, excludedKeys, ...applied });
+  });
+
   // ─── 去重配置 ──────────────────────────────────────────
   app.get('/admin/dedup-config', async (c) => {
-    if (!verifyAdmin(c.req.raw, config)) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-    const raw = await storage.get(KV_DEDUP_CONFIG);
-    if (!raw) {
-      return c.json({ similarDedup: true, similarDedupThreshold: 0.85 });
-    }
-    try {
-      return c.json(JSON.parse(raw));
-    } catch {
-      return c.json({ similarDedup: true, similarDedupThreshold: 0.85 });
-    }
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    return c.json(await loadSimilarDedupConfig(storage));
   });
 
   app.put('/admin/dedup-config', async (c) => {
-    if (!verifyAdmin(c.req.raw, config)) {
-      return c.json({ error: 'Unauthorized' }, 401);
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
+    let body: { similarDedup?: boolean; similarDedupThreshold?: number; preferredKeys?: unknown };
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+
+    const current = await loadSimilarDedupConfig(storage);
+    const requested = Array.isArray(body.preferredKeys)
+      ? body.preferredKeys.filter((key): key is string => typeof key === 'string')
+      : current.preferredKeys;
+    const resolved = await resolveSiteOptimization(storage);
+    const validKeys = new Set(resolved?.result.similarGroups.flatMap(group => group.sites.map(site => site.key)) || []);
+    const preferredKeys = [...new Set(requested.filter(key => validKeys.has(key)))];
+    if (resolved) {
+      for (const group of resolved.result.similarGroups) {
+        const groupKeys = new Set(group.sites.map(site => site.key));
+        if (preferredKeys.filter(key => groupKeys.has(key)).length > 1) {
+          return c.json({ error: 'Only one preferred site is allowed per similar group' }, 400);
+        }
+      }
     }
-    let body: { similarDedup?: boolean; similarDedupThreshold?: number };
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: 'Invalid JSON' }, 400);
-    }
+
     const cfg = {
       similarDedup: body.similarDedup !== false,
-      similarDedupThreshold: typeof body.similarDedupThreshold === 'number'
+      similarDedupThreshold: typeof body.similarDedupThreshold === 'number' && Number.isFinite(body.similarDedupThreshold)
         ? Math.max(0.5, Math.min(1.0, body.similarDedupThreshold))
-        : 0.85,
+        : current.similarDedupThreshold,
+      preferredKeys,
     };
-    await storage.put(KV_DEDUP_CONFIG, JSON.stringify(cfg));
-    return c.json({ success: true, ...cfg });
+    await saveSimilarDedupConfig(storage, cfg);
+    const applied = await applySiteOptimization(storage);
+    return c.json({ success: true, ...cfg, ...applied });
   });
 
   // ─── 背景设置 ──────────────────────────────────────────
@@ -1983,19 +2045,27 @@ export function createApp(deps: AppDeps): Hono {
 
   // ─── 缓存管理 ─────────────────────────────────────────
   const CACHE_SCOPES: Record<string, string[]> = {
-    config: [KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_LAST_UPDATE, KV_SOURCE_URLS, KV_SOURCE_MAP],
-    health: [KV_SOURCE_HEALTH, KV_SITE_HEALTH_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE],
+    config: [
+      KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_LAST_UPDATE, KV_SOURCE_URLS, KV_SOURCE_MAP,
+      KV_SEARCH_QUOTA_REPORT, KV_CLOUD_DRIVE_REPORT, KV_SITE_OPTIMIZE_SNAPSHOT,
+    ],
+    health: [
+      KV_SOURCE_HEALTH, KV_SITE_HEALTH_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP,
+      KV_CHANNEL_MERGED_TREE, KV_CHANNEL_PROBE_STATUS,
+    ],
     logs: [KV_AGG_LOGS],
   };
+  const CACHE_PREFIXES = [KV_JAR_PREFIX, KV_LIVE_PREFIX];
 
   app.get('/admin/cache-info', async (c) => {
     if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
 
-    const [mergedRaw, lastUpdate, sourcesRaw, healthRaw] = await Promise.all([
+    const [mergedRaw, lastUpdate, sourcesRaw, healthRaw, storedKeys] = await Promise.all([
       storage.get(KV_MERGED_CONFIG),
       storage.get(KV_LAST_UPDATE),
       storage.get(KV_MANUAL_SOURCES),
       storage.get(KV_SOURCE_HEALTH),
+      storage.list(),
     ]);
 
     let sites = 0;
@@ -2020,16 +2090,21 @@ export function createApp(deps: AppDeps): Hono {
       try { healthRecords = Object.keys(JSON.parse(healthRaw)).length; } catch { /* ignore */ }
     }
 
+    const knownKeys = new Set(Object.values(CACHE_SCOPES).flat());
+    const cacheEntries = storedKeys.filter(key =>
+      knownKeys.has(key) || CACHE_PREFIXES.some(prefix => key.startsWith(prefix)),
+    ).length;
     return c.json({
       lastUpdate: lastUpdate || null,
       hasMerged: !!mergedRaw,
-      sites, parses, lives, sources, healthRecords,
+      sites, parses, lives, sources, healthRecords, cacheEntries,
       scopes: Object.keys(CACHE_SCOPES),
     });
   });
 
   app.post('/admin/cache/clear', async (c) => {
     if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
 
     let body: { scopes?: string[] } = {};
     try {
@@ -2043,13 +2118,14 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'No valid scopes' }, 400);
     }
 
-    const cleared: string[] = [];
-    for (const scope of requested) {
-      for (const key of CACHE_SCOPES[scope]) {
-        await storage.put(key, '');
-        cleared.push(key);
+    const keys = new Set(requested.flatMap(scope => CACHE_SCOPES[scope]));
+    if (requested.includes('config')) {
+      for (const prefix of CACHE_PREFIXES) {
+        for (const key of await storage.list(prefix)) keys.add(key);
       }
     }
+    const cleared = [...keys];
+    for (const key of cleared) await storage.delete(key);
     logger.infoFields('admin', 'cache-cleared', { scopes: requested, keys: cleared.length });
     return c.json({ success: true, scopes: requested, cleared });
   });
@@ -2073,48 +2149,36 @@ export function createApp(deps: AppDeps): Hono {
   // ─── 网盘资源归类 ─────────────────────────────────────
   app.get('/admin/cloud-drive', async (c) => {
     if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
-
-    const [modeRaw, reportRaw, fullRaw] = await Promise.all([
+    const [modeRaw, reportRaw, resolved] = await Promise.all([
       storage.get(KV_CLOUD_DRIVE_MODE),
       storage.get(KV_CLOUD_DRIVE_REPORT),
-      storage.get(KV_MERGED_CONFIG_FULL),
+      resolveSiteOptimization(storage),
     ]);
 
     let report: unknown = null;
     if (reportRaw) {
       try { report = JSON.parse(reportRaw); } catch { /* ignore */ }
     }
-
-    let current: { total: number; byKind: Record<string, number> } = { total: 0, byKind: {} };
-    if (fullRaw) {
-      try {
-        const full = JSON.parse(fullRaw);
-        current = summarizeCloudDriveSites(Array.isArray(full.sites) ? full.sites : []);
-      } catch { /* ignore */ }
-    }
-
+    const mode = modeRaw === 'keep' || modeRaw === 'group' ? modeRaw : 'exclude';
     return c.json({
-      mode: modeRaw === 'keep' ? 'keep' : 'exclude',
+      mode,
       report,
-      current,
+      current: resolved?.result.cloudSummary || { total: 0, byKind: {} },
+      groups: resolved?.result.cloudGroups || [],
     });
   });
 
   app.put('/admin/cloud-drive', async (c) => {
     if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
-
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
     let body: { mode?: string };
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: 'Invalid JSON' }, 400);
-    }
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
 
-    const mode = body.mode === 'keep' ? 'keep' : body.mode === 'exclude' ? 'exclude' : null;
-    if (!mode) return c.json({ error: 'mode must be keep or exclude' }, 400);
-
+    const mode = body.mode === 'keep' || body.mode === 'group' ? body.mode : body.mode === 'exclude' ? 'exclude' : null;
+    if (!mode) return c.json({ error: 'mode must be keep, exclude or group' }, 400);
     await storage.put(KV_CLOUD_DRIVE_MODE, mode);
-    return c.json({ success: true, mode });
+    const applied = await applySiteOptimization(storage);
+    return c.json({ success: true, mode, ...applied });
   });
 
   // 频道级测速 admin 路由（仅 Node/Docker 启用）

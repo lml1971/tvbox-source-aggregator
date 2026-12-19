@@ -33,4 +33,13 @@ export class JsonFileStorage implements Storage {
     this.data[key] = value;
     writeFileSync(this.filePath, JSON.stringify(this.data, null, 2));
   }
+
+  async delete(key: string): Promise<void> {
+    delete this.data[key];
+    writeFileSync(this.filePath, JSON.stringify(this.data, null, 2));
+  }
+
+  async list(prefix = ''): Promise<string[]> {
+    return Object.keys(this.data).filter(key => key.startsWith(prefix));
+  }
 }

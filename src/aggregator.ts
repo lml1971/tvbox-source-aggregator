@@ -9,7 +9,7 @@ import { macCMSToTVBoxSites, processMacCMSForLocal } from './core/maccms';
 import { rewriteJarUrls } from './core/jar-proxy';
 import { mergeLivesToNative, separatedMergeLives, type LiveSourceInput } from './core/live-merger';
 import { loadSpeedMap as loadChannelSpeedMap } from './core/channel-probe';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, BASE_URL_PLACEHOLDER, KV_SITE_HEALTH_MAP, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SOURCE_MAP, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, BASE_URL_PLACEHOLDER, KV_SITE_HEALTH_MAP, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SOURCE_MAP, KV_CLOUD_DRIVE_REPORT } from './core/config';
 import { loadBlacklist, applyBlacklist, pruneBlacklist, saveBlacklist, siteFingerprint } from './core/blacklist';
 import { transformSiteNames } from './core/cleaner';
 import { parseConfigJson, type FetchProxyConfig } from './core/fetcher';
@@ -19,8 +19,8 @@ import { loadCredentials } from './core/credential-store';
 import { loadCredentialPolicy } from './core/credential-store';
 import { injectCredentials } from './core/credential-injector';
 import { loadGroupOrder, applyGroupOrder } from './core/group-order';
-import { deduplicateSimilarNames, normalizeUrl } from './core/dedup';
-import { summarizeCloudDriveSites, applyCloudDriveFilter } from './core/cloud-drive';
+import { normalizeUrl } from './core/dedup';
+import { loadCloudDriveMode, loadSimilarDedupConfig, loadSiteSelection, optimizeSites, saveSiteOptimizationSnapshot } from './core/site-optimizer';
 import { optimizeParses } from './core/parse-aggregator';
 import { logger } from './core/logger';
 import type { NameTransformConfig, EdgeProxyConfig } from './core/types';
@@ -353,50 +353,37 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     logger.info('aggregation', 'Step 6: No sites to test');
   }
 
-  // Step 6.2: 相似名称去重（保留响应速度最快的站点）
-  const dedupRaw = await storage.get(KV_DEDUP_CONFIG);
-  let similarDedupEnabled = true;
-  let similarDedupThreshold = 0.85;
-  if (dedupRaw) {
-    try {
-      const dedupCfg = JSON.parse(dedupRaw);
-      similarDedupEnabled = dedupCfg.similarDedup !== false;
-      similarDedupThreshold = typeof dedupCfg.similarDedupThreshold === 'number'
-        ? dedupCfg.similarDedupThreshold
-        : 0.85;
-    } catch { /* ignore */ }
-  }
+  // Step 6.2-6.4: 保存验活后的优化快照，统一应用相似提纯、网盘归类和手动选择
+  const siteSnapshot = await saveSiteOptimizationSnapshot(storage, merged.sites || [], siteSpeedMap);
+  const [dedupConfig, cloudMode, excludedSiteKeys] = await Promise.all([
+    loadSimilarDedupConfig(storage),
+    loadCloudDriveMode(storage),
+    loadSiteSelection(storage),
+  ]);
+  const optimized = optimizeSites(siteSnapshot, dedupConfig, cloudMode, excludedSiteKeys);
+  merged.sites = optimized.sites;
 
-  if (similarDedupEnabled && merged.sites && merged.sites.length > 0) {
-    logger.infoFields('aggregation', 'Step 6.2: similar-name-dedup', { threshold: similarDedupThreshold });
-    merged.sites = deduplicateSimilarNames(merged.sites, siteSpeedMap, similarDedupThreshold);
-    logger.infoFields('aggregation', 'similar-dedup-done', { sites: merged.sites.length });
-  } else {
-    logger.info('aggregation', 'Step 6.2: Similar-name dedup disabled, skipping');
-  }
-
-  // Step 6.3: 网盘/公众号资源归类，可选过滤（默认过滤，保持历史行为）
-  if (merged.sites && merged.sites.length > 0) {
-    const cloudReport = summarizeCloudDriveSites(merged.sites);
-    await storage.put(KV_CLOUD_DRIVE_REPORT, JSON.stringify({
-      updatedAt: new Date().toISOString(),
-      ...cloudReport,
-    }));
-
-    const cloudModeRaw = await storage.get(KV_CLOUD_DRIVE_MODE);
-    const cloudMode = cloudModeRaw === 'keep' ? 'keep' : 'exclude';
-    logger.infoFields('aggregation', 'Step 6.3: cloud drive classify', {
-      total: cloudReport.total, mode: cloudMode, kinds: cloudReport.byKind,
-    });
-
-    if (cloudMode === 'exclude' && cloudReport.total > 0) {
-      const beforeCount = merged.sites.length;
-      merged.sites = applyCloudDriveFilter(merged.sites, cloudMode).sites;
-      logger.infoFields('aggregation', 'Step 6.3: filtered cloud/pan sites', {
-        removed: beforeCount - merged.sites.length, remaining: merged.sites.length,
-      });
-    }
-  }
+  logger.infoFields('aggregation', 'Step 6.2: similar-name-dedup', {
+    enabled: dedupConfig.similarDedup,
+    threshold: dedupConfig.similarDedupThreshold,
+    groups: optimized.similarGroups.length,
+    removed: optimized.removedSimilar,
+  });
+  await storage.put(KV_CLOUD_DRIVE_REPORT, JSON.stringify({
+    updatedAt: new Date().toISOString(),
+    ...optimized.cloudSummary,
+  }));
+  logger.infoFields('aggregation', 'Step 6.3: cloud drive classify', {
+    total: optimized.cloudSummary.total,
+    mode: cloudMode,
+    kinds: optimized.cloudSummary.byKind,
+    removed: optimized.removedCloud,
+  });
+  logger.infoFields('aggregation', 'Step 6.4: manual site selection', {
+    excluded: excludedSiteKeys.length,
+    candidates: optimized.candidates.length,
+    remaining: merged.sites.length,
+  });
 
   // Step 6.5: 直播源频道级合并
   const liveDisabledRaw = await storage.get(KV_LIVE_DISABLED);

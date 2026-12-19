@@ -242,8 +242,37 @@ ${sharedStyles}
   opacity:1;
 }
 
+/* Aggregation optimizer */
+.optimizer-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.optimizer-stat{padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;text-align:center}
+.optimizer-stat strong{display:block;font-family:var(--mono);font-size:1.25rem;color:var(--text-bright)}
+.optimizer-stat span{font-size:0.68rem;color:var(--text-dim)}
+.optimizer-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.optimizer-search{flex:1;min-width:180px}
+.optimizer-site-list{max-height:480px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.optimizer-site-row{display:grid;grid-template-columns:24px minmax(0,1fr) 58px;gap:8px;align-items:center;padding:9px 10px;border-bottom:1px solid var(--border)}
+.optimizer-site-row:last-child{border-bottom:none}
+.optimizer-site-row.excluded{opacity:0.5}
+.optimizer-site-name{font-size:0.82rem;color:var(--text-bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.optimizer-site-api{font-family:var(--mono);font-size:0.64rem;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.optimizer-site-type{font-family:var(--mono);font-size:0.65rem;color:var(--text-dim);text-align:right}
+.similar-group{padding:12px;margin-top:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px}
+.similar-group-title{font-size:0.78rem;color:var(--text-dim);margin-bottom:8px}
+.similar-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.similar-option{display:flex;gap:8px;align-items:flex-start;padding:9px;background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer}
+.similar-option:has(input:checked){border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green-dim)}
+.similar-option-name{font-size:0.8rem;color:var(--text-bright);word-break:break-all}
+.similar-option-meta{font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);margin-top:3px;word-break:break-all}
+.recommended-tag{color:var(--green);margin-left:4px}
+.cloud-kind-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:12px}
+.cloud-kind-card{padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px}
+.cloud-kind-title{display:flex;justify-content:space-between;color:var(--text-bright);font-size:0.82rem;margin-bottom:7px}
+.cloud-kind-sites{max-height:150px;overflow:auto;font-size:0.7rem;color:var(--text-dim);line-height:1.7}
+.cloud-kind-site{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 @media(max-width:560px){
   .nt-grid{grid-template-columns:1fr}
+  .optimizer-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tabs{overflow-x:auto;flex-wrap:nowrap}
   .tab{padding:12px 14px;font-size:0.65rem}
 }
@@ -292,6 +321,7 @@ ${sharedStyles}
     <div class="tab" data-tab="maccms" onclick="switchTab('maccms')"><span data-i18n="tabMacCMS">MacCMS</span> <span class="badge" id="badgeMacCMS">0</span></div>
     <div class="tab" data-tab="live" onclick="switchTab('live')"><span data-i18n="tabLive">Live</span> <span class="badge" id="badgeLive">0</span></div>
     <div class="tab" data-tab="searchQuota" onclick="switchTab('searchQuota')" id="tabSearchQuota" style="display:none"><span data-i18n="tabSearchQuota">Search</span> <span class="badge" id="badgeSearchQuota">0</span></div>
+    <div class="tab" data-tab="optimize" onclick="switchTab('optimize')"><span data-i18n="tabOptimize">Optimize</span> <span class="badge" id="badgeOptimize">0</span></div>
     <div class="tab" data-tab="cloud" onclick="switchTab('cloud')"><span data-i18n="tabCloud">Cloud</span></div>
     <div class="tab" data-tab="settings" onclick="switchTab('settings')"><span data-i18n="tabSettings">Settings</span></div>
     <div class="tab" data-tab="aggLogs" onclick="switchTab('aggLogs')"><span data-i18n="tabAggLogs">Logs</span></div>
@@ -453,6 +483,81 @@ ${sharedStyles}
     </div>
   </div>
 
+  <!-- Aggregation Optimizer Tab -->
+  <div class="tab-panel" id="panelOptimize">
+    <div class="section">
+      <div class="section-title" data-i18n="optimizerSelectionTitle">Aggregated Site Selection</div>
+      <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:10px" data-i18n="optimizerSelectionDesc">Select from probed and optimized sites. Changes apply immediately and persist across future aggregations.</div>
+      <div class="optimizer-stats">
+        <div class="optimizer-stat"><strong id="optBaseCount">0</strong><span data-i18n="optimizerBase">Probed</span></div>
+        <div class="optimizer-stat"><strong id="optCandidateCount">0</strong><span data-i18n="optimizerCandidates">Candidates</span></div>
+        <div class="optimizer-stat"><strong id="optOutputCount">0</strong><span data-i18n="optimizerOutput">Output</span></div>
+        <div class="optimizer-stat"><strong id="optSimilarCount">0</strong><span data-i18n="optimizerSimilar">Similar groups</span></div>
+      </div>
+      <div class="optimizer-toolbar">
+        <input id="optimizerSearch" class="nt-input optimizer-search" data-i18n-placeholder="optimizerSearchPh" placeholder="Search name, key or API" oninput="renderSiteSelection()">
+        <button class="btn btn-sm" onclick="setAllOptimizerSites(true)" data-i18n="selectAll">Select all</button>
+        <button class="btn btn-sm" onclick="setAllOptimizerSites(false)" data-i18n="deselectAll">Deselect all</button>
+        <button class="btn btn-sm" id="siteSelectionApplyBtn" onclick="applySiteSelection()" data-i18n="applySelection">Apply selection</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-family:var(--mono);font-size:0.72rem;color:var(--text-dim)">
+        <span id="siteSelectionCount">0</span><span class="status-text" id="siteSelectionStatus"></span>
+      </div>
+      <div class="optimizer-site-list" id="siteSelectionList"><div class="empty" data-i18n="loadingStatus">Loading...</div></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title" data-i18n="dedupConfigTitle">Similar Site Merge</div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="similarDedupCheck" onchange="saveDedupConfig()" checked>
+          <span data-i18n="similarDedupLabel">Enable automatic similar-site merging</span>
+        </label>
+      </div>
+      <div style="margin:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <label class="form-label" style="margin:0" data-i18n="dedupThreshold">Threshold</label>
+        <input type="range" id="dedupThreshold" min="50" max="100" value="85" style="width:120px" oninput="$('dedupThresholdVal').textContent=this.value+'%'">
+        <span id="dedupThresholdVal" style="font-family:var(--mono);font-size:0.8rem">85%</span>
+        <button class="btn btn-sm" id="dedupSaveBtn" onclick="saveDedupConfig()" data-i18n="save">Save</button>
+        <button class="btn btn-sm" id="similarApplyBtn" onclick="applySimilarMerges()" data-i18n="applySimilar">Merge selected</button>
+        <span class="status-text" id="dedupStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+      <div style="font-size:0.75rem;color:var(--text-dim)" data-i18n="similarMergeDesc">Each radio group keeps one site. The fastest site is recommended, but you can choose another; future aggregations follow the same choice.</div>
+      <div id="similarGroups"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title" data-i18n="cloudDriveTitle">Cloud Drive Organization</div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <select id="cloudDriveMode" class="nt-input" style="width:auto;min-width:180px" onchange="saveCloudDriveMode()">
+          <option value="keep" data-i18n-text="cloudDriveKeep">Keep original order</option>
+          <option value="group" data-i18n-text="cloudDriveGroup">Group by cloud provider</option>
+          <option value="exclude" data-i18n-text="cloudDriveExclude">Exclude from output</option>
+        </select>
+        <span class="status-text" id="cloudDriveStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+      <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:6px" data-i18n="cloudDriveGroupDesc">Grouping adds a provider prefix and sorts sites together without merging incompatible APIs.</div>
+      <div id="cloudDriveSummary" style="font-size:0.8rem;color:var(--text-dim)"></div>
+      <div class="cloud-kind-grid" id="cloudKindGrid"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title" data-i18n="cacheTitle">Cache Management</div>
+      <div id="cacheInfo" style="font-size:0.82rem;color:var(--text-dim);margin-bottom:10px" data-i18n="loadingStatus">Loading...</div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px" id="cacheScopes">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="cache-scope" value="config" checked><span data-i18n="cacheScopeConfig">Config, reports and proxy mappings</span></label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="cache-scope" value="health" checked><span data-i18n="cacheScopeHealth">Health and probe data</span></label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="cache-scope" value="logs" checked><span data-i18n="cacheScopeLogs">Logs</span></label>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="clearCache()" data-i18n="clearCache">Delete selected cache</button>
+        <button class="btn btn-sm btn-danger" onclick="purgeAllCache()" data-i18n="purgeAllCache">Purge all cache</button>
+        <span class="status-text" id="cacheStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+      <div style="margin-top:6px;font-size:0.75rem;color:var(--text-dim)" data-i18n="clearCacheHint">Actually deletes cached entries, including JAR/live proxy mappings. Sources, credentials and preferences are retained.</div>
+    </div>
+  </div>
+
   <!-- Cloud Tab -->
   <div class="tab-panel" id="panelCloud">
     <!-- 网盘登录 -->
@@ -590,24 +695,6 @@ ${sharedStyles}
       </div>
     </div>
 
-    <!-- 相似去重配置 -->
-    <div class="section">
-      <div class="section-title" data-i18n="dedupConfigTitle">Similar Name Dedup</div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="similarDedupCheck" onchange="saveDedupConfig()" checked>
-          <span data-i18n="similarDedupLabel">Enable similar-name dedup (keep fastest)</span>
-        </label>
-      </div>
-      <div style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <label class="form-label" style="margin:0" data-i18n="dedupThreshold">Threshold</label>
-        <input type="range" id="dedupThreshold" min="50" max="100" value="85" style="width:120px" oninput="$('dedupThresholdVal').textContent=this.value+'%'">
-        <span id="dedupThresholdVal" style="font-family:var(--mono);font-size:0.8rem">85%</span>
-        <button class="btn btn-sm" onclick="saveDedupConfig()" data-i18n="save">Save</button>
-        <span class="status-text" id="dedupStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
-      </div>
-    </div>
-
     <!-- 分组排序 -->
     <div class="section">
       <div class="section-title" data-i18n="groupOrderTitle">Site Group Order</div>
@@ -695,43 +782,6 @@ ${sharedStyles}
       </div>
     </div>
 
-    <!-- 网盘资源 -->
-    <div class="section">
-      <div class="section-title" data-i18n="cloudDriveTitle">Cloud Drive Sites</div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-        <select id="cloudDriveMode" class="nt-input" style="width:auto;min-width:180px" onchange="saveCloudDriveMode()">
-          <option value="keep" data-i18n-text="cloudDriveKeep">Keep and count</option>
-          <option value="exclude" data-i18n-text="cloudDriveExclude">Exclude from output</option>
-        </select>
-        <span class="status-text" id="cloudDriveStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
-      </div>
-      <div id="cloudDriveSummary" style="font-size:0.8rem;color:var(--text-dim)"></div>
-    </div>
-
-    <!-- 缓存管理 -->
-    <div class="section">
-      <div class="section-title" data-i18n="cacheTitle">Cache Management</div>
-      <div id="cacheInfo" style="font-size:0.82rem;color:var(--text-dim);margin-bottom:10px" data-i18n="loadingStatus">Loading...</div>
-      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px" id="cacheScopes">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
-          <input type="checkbox" class="cache-scope" value="config" checked>
-          <span data-i18n="cacheScopeConfig">Aggregated config</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
-          <input type="checkbox" class="cache-scope" value="health" checked>
-          <span data-i18n="cacheScopeHealth">Health data</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
-          <input type="checkbox" class="cache-scope" value="logs" checked>
-          <span data-i18n="cacheScopeLogs">Logs</span>
-        </label>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="btn btn-sm" onclick="clearCache()" data-i18n="clearCache">Clear Cache</button>
-        <span class="status-text" id="cacheStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
-      </div>
-      <div style="margin-top:6px;font-size:0.75rem;color:var(--text-dim)" data-i18n="clearCacheHint">Clearing only removes cached results; the next refresh rebuilds them.</div>
-    </div>
   </div>
 
   <!-- Agg Logs Tab -->
@@ -760,9 +810,17 @@ const translations = {
     invalidToken:'Invalid token', enterToken:'Enter admin token', login:'Login',
     connectionFailed:'Connection failed',
     headerLabel:'Admin Console', navConfigEditor:'Config Editor', navDashboard:'Dashboard',
-    tabSources:'Sources', tabMacCMS:'MacCMS', tabLive:'Live', tabSettings:'Settings', tabAggLogs:'Logs',
+    tabSources:'Sources', tabMacCMS:'MacCMS', tabLive:'Live', tabOptimize:'Optimize', tabSettings:'Settings', tabAggLogs:'Logs',
+    optimizerSelectionTitle:'Aggregated Site Selection', optimizerSelectionDesc:'Select from probed and optimized sites. Changes apply immediately and persist across future aggregations.',
+    optimizerBase:'Probed', optimizerCandidates:'Candidates', optimizerOutput:'Output', optimizerSimilar:'Similar groups',
+    optimizerSearchPh:'Search name, key or API', selectAll:'Select all', deselectAll:'Deselect all', applySelection:'Apply selection',
+    noOptimizerData:'No aggregated sites yet. Run Refresh first.', selectionSaved:'Selection applied',
+    applySimilar:'Merge selected', similarMergeDesc:'Each radio group keeps one site. The fastest site is recommended, but you can choose another; future aggregations follow the same choice.',
+    noSimilarGroups:'No similar-name groups at the current threshold.', recommended:'Fastest',
+    cloudDriveGroup:'Group by cloud provider', cloudDriveGroupDesc:'Grouping adds a provider prefix and sorts sites together without merging incompatible APIs.', noCloudGroups:'No cloud drive sites detected.',
+    purgeAllCache:'Purge all cache', confirmClearCache:'Permanently delete the selected cache scopes?', confirmPurgeCache:'Permanently delete all derived cache? Sources, credentials and preferences are retained.', cacheDeletedCount:'entries deleted',
     aggLogsTitle:'Aggregation Logs', clearLogs:'Clear All',
-    dedupConfigTitle:'Similar Name Dedup', similarDedupLabel:'Enable similar-name dedup (keep fastest)', dedupThreshold:'Threshold',
+    dedupConfigTitle:'Similar Site Merge', similarDedupLabel:'Enable automatic similar-site merging', dedupThreshold:'Threshold',
     groupOrderTitle:'Site Group Order', groupOrderEnabled:'Enable group ordering', groupOrderAdd:'+ Add Rule',
     bgSettingsTitle:'Background Settings',
     addSource:'Add Source', aggregation:'Aggregation', sourcesList:'Sources',
@@ -799,12 +857,12 @@ const translations = {
     importInvalid:'invalid',
     filterRulesTitle:'Filter Rules', openFilterEditor:'Open Rule Editor',
     filterHint:'Blocklist and regex rules are applied during aggregation',
-    cloudDriveTitle:'Cloud Drive Sites',
-    cloudDriveKeep:'Keep and count', cloudDriveExclude:'Exclude from output',
+    cloudDriveTitle:'Cloud Drive Organization',
+    cloudDriveKeep:'Keep original order', cloudDriveExclude:'Exclude from output',
     cacheTitle:'Cache Management',
-    cacheScopeConfig:'Aggregated config', cacheScopeHealth:'Health data', cacheScopeLogs:'Logs',
-    clearCache:'Clear Cache', clearCacheHint:'Clearing only removes cached results; the next refresh rebuilds them.',
-    cacheCleared:'Cache cleared',
+    cacheScopeConfig:'Config, reports and proxy mappings', cacheScopeHealth:'Health and probe data', cacheScopeLogs:'Logs',
+    clearCache:'Delete selected cache', clearCacheHint:'Actually deletes cached entries, including JAR/live proxy mappings. Sources, credentials and preferences are retained.',
+    cacheCleared:'Cache deleted',
     importMulti:'Multi-repo detected', importSingle:'Single config detected',
     importAdded:'added', importDuplicates:'duplicates', importParseFailed:'Failed to parse',
     nameTransform:'Name Transform', ntPrefix:'Prefix', ntSuffix:'Suffix',
@@ -849,9 +907,17 @@ const translations = {
     invalidToken:'无效的令牌', enterToken:'请输入管理令牌', login:'登录',
     connectionFailed:'连接失败',
     headerLabel:'管理控制台', navConfigEditor:'配置编辑', navDashboard:'仪表盘',
-    tabSources:'源', tabMacCMS:'MacCMS', tabLive:'直播', tabSettings:'设置', tabAggLogs:'日志',
+    tabSources:'源', tabMacCMS:'MacCMS', tabLive:'直播', tabOptimize:'聚合优化', tabSettings:'设置', tabAggLogs:'日志',
+    optimizerSelectionTitle:'聚合后站点选择', optimizerSelectionDesc:'在验活和自动优化后的候选站点中勾选保留项，操作立即生效，并在后续聚合中持续应用。',
+    optimizerBase:'验活站点', optimizerCandidates:'候选站点', optimizerOutput:'当前输出', optimizerSimilar:'相似组',
+    optimizerSearchPh:'搜索名称、Key 或 API', selectAll:'全选', deselectAll:'全不选', applySelection:'应用站点选择',
+    noOptimizerData:'暂无聚合站点，请先点击顶部“刷新”。', selectionSaved:'站点选择已应用',
+    applySimilar:'按选择合并', similarMergeDesc:'每组单选一个保留站点，默认推荐测速最快者，也可手动指定；后续聚合会沿用该选择。',
+    noSimilarGroups:'当前阈值下没有相似站点组。', recommended:'最快',
+    cloudDriveGroup:'按网盘类型归类', cloudDriveGroupDesc:'归类模式添加网盘类型前缀并集中排序，不会强行合并不兼容的站点 API。', noCloudGroups:'未识别到网盘类站点。',
+    purgeAllCache:'全部彻底删除', confirmClearCache:'确定彻底删除所选范围的缓存吗？', confirmPurgeCache:'确定彻底删除全部派生缓存吗？源地址、登录凭证和用户设置会保留。', cacheDeletedCount:'项缓存已删除',
     aggLogsTitle:'聚合日志', clearLogs:'清空',
-    dedupConfigTitle:'相似名称去重', similarDedupLabel:'启用相似名称去重（保留最快）', dedupThreshold:'阈值',
+    dedupConfigTitle:'相似站点提纯合并', similarDedupLabel:'启用相似站点自动提纯合并', dedupThreshold:'阈值',
     groupOrderTitle:'站点分组排序', groupOrderEnabled:'启用分组排序', groupOrderAdd:'+ 添加规则',
     bgSettingsTitle:'背景设置',
     addSource:'添加源', aggregation:'聚合', sourcesList:'源列表',
@@ -888,12 +954,12 @@ const translations = {
     importInvalid:'无效',
     filterRulesTitle:'过滤规则', openFilterEditor:'打开规则编辑器',
     filterHint:'黑名单与正则规则在聚合时生效',
-    cloudDriveTitle:'网盘资源',
-    cloudDriveKeep:'保留并统计', cloudDriveExclude:'从输出中过滤',
+    cloudDriveTitle:'网盘站点归类整合',
+    cloudDriveKeep:'保留原始顺序', cloudDriveExclude:'从输出中过滤',
     cacheTitle:'缓存管理',
-    cacheScopeConfig:'聚合配置', cacheScopeHealth:'健康数据', cacheScopeLogs:'日志',
-    clearCache:'清空缓存', clearCacheHint:'仅清理缓存结果，下次刷新会重新生成。',
-    cacheCleared:'缓存已清空',
+    cacheScopeConfig:'配置、报告和代理映射', cacheScopeHealth:'健康与测速数据', cacheScopeLogs:'日志',
+    clearCache:'彻底删除所选', clearCacheHint:'真实删除缓存条目，包括 JAR/直播代理映射；源地址、登录凭证和用户设置会保留。',
+    cacheCleared:'缓存已彻底删除',
     importMulti:'检测到多仓', importSingle:'检测到单仓',
     importAdded:'已添加', importDuplicates:'重复跳过', importParseFailed:'解析失败',
     nameTransform:'名称定制', ntPrefix:'前缀', ntSuffix:'后缀',
@@ -985,12 +1051,11 @@ async function loadAll() {
   loadSearchQuota();
   loadCloudCredentials();
   loadChannelProbe();
-  loadDedupConfig();
+  loadSiteOptimizer();
   loadGroupOrder();
   loadBgSettings();
   loadAggLogs();
   loadFilterSummary();
-  loadCloudDrive();
   loadCacheInfo();
 }
 
@@ -1189,42 +1254,208 @@ async function loadFilterSummary() {
   }
 }
 
-// --- Cloud drive ---
-async function loadCloudDrive() {
-  const status = $('cloudDriveStatus');
-  const summary = $('cloudDriveSummary');
+// --- Aggregation site optimizer ---
+let optimizerData = null;
+let optimizerSelected = new Set();
+
+async function loadSiteOptimizer() {
   try {
-    const res = await auth.authFetch('/admin/cloud-drive');
-    if (!res.ok) return;
+    const res = await auth.authFetch('/admin/site-optimizer');
+    if (!res.ok) throw new Error('load failed');
     const d = await res.json();
-    const modeEl = $('cloudDriveMode');
-    if (modeEl) modeEl.value = d.mode;
-    const total = d.report && typeof d.report.total === 'number' ? d.report.total : d.current.total;
-    const kinds = (d.report && d.report.byKind) || d.current.byKind || {};
-    const parts = Object.entries(kinds).map(([kind, count]) => kind + ' ' + count);
-    if (summary) {
-      summary.textContent = total > 0
-        ? '最近一次聚合识别 ' + total + ' 个网盘/公众号类站点' + (parts.length ? '：' + parts.join(' · ') : '')
-        : '最近一次聚合未识别到网盘/公众号类站点';
-    }
-    if (status) status.textContent = '';
+    optimizerData = d;
+    optimizerSelected = new Set((d.candidates || []).filter(site => site.selected !== false).map(site => site.key));
+    $('similarDedupCheck').checked = !d.dedup || d.dedup.similarDedup !== false;
+    const pct = Math.round(((d.dedup && d.dedup.similarDedupThreshold) || 0.85) * 100);
+    $('dedupThreshold').value = pct;
+    $('dedupThresholdVal').textContent = pct + '%';
+    $('cloudDriveMode').value = d.cloudMode || 'exclude';
+    $('badgeOptimize').textContent = d.totals ? d.totals.output : 0;
+    renderOptimizer();
   } catch {
-    if (summary) summary.textContent = t('failedLoad');
+    optimizerData = null;
+    optimizerSelected = new Set();
+    renderOptimizer();
   }
+}
+
+function renderOptimizer() {
+  const d = optimizerData;
+  const available = !!(d && d.available);
+  const totals = d && d.totals ? d.totals : { base:0, candidates:0, output:0, similarGroups:0 };
+  $('optBaseCount').textContent = totals.base;
+  $('optCandidateCount').textContent = totals.candidates;
+  $('optOutputCount').textContent = totals.output;
+  $('optSimilarCount').textContent = totals.similarGroups;
+  $('badgeOptimize').textContent = totals.output;
+  $('siteSelectionApplyBtn').disabled = !available;
+  renderSiteSelection();
+  renderSimilarGroups();
+  renderCloudGroups();
+}
+
+function renderSiteSelection() {
+  const list = $('siteSelectionList');
+  const candidates = optimizerData && optimizerData.available ? optimizerData.candidates : [];
+  if (!candidates.length) {
+    list.innerHTML = '<div class="empty">' + t('noOptimizerData') + '</div>';
+    updateSiteSelectionCount();
+    return;
+  }
+  const query = ($('optimizerSearch').value || '').trim().toLowerCase();
+  const rows = candidates.map((site, index) => ({ site, index })).filter(({ site }) =>
+    !query || ((site.name || '') + ' ' + site.key + ' ' + (site.api || '')).toLowerCase().includes(query)
+  );
+  if (!rows.length) {
+    list.innerHTML = '<div class="empty">' + t('noOptimizerData') + '</div>';
+    updateSiteSelectionCount();
+    return;
+  }
+  list.innerHTML = rows.map(({ site, index }) => {
+    const selected = optimizerSelected.has(site.key);
+    return '<div class="optimizer-site-row' + (selected ? '' : ' excluded') + '">'
+      + '<input type="checkbox" data-index="' + index + '" onchange="toggleOptimizerSite(this)"' + (selected ? ' checked' : '') + '>'
+      + '<div><div class="optimizer-site-name">' + esc(site.name || site.key) + '</div>'
+      + '<div class="optimizer-site-api">' + esc(site.key) + ' · ' + esc(site.api || '') + '</div></div>'
+      + '<span class="optimizer-site-type">TYPE ' + esc(String(site.type ?? 0)) + '</span></div>';
+  }).join('');
+  updateSiteSelectionCount();
+}
+
+function toggleOptimizerSite(input) {
+  const site = optimizerData.candidates[Number(input.dataset.index)];
+  if (!site) return;
+  if (input.checked) optimizerSelected.add(site.key);
+  else optimizerSelected.delete(site.key);
+  input.closest('.optimizer-site-row').classList.toggle('excluded', !input.checked);
+  updateSiteSelectionCount();
+}
+
+function updateSiteSelectionCount() {
+  const total = optimizerData && optimizerData.candidates ? optimizerData.candidates.length : 0;
+  $('siteSelectionCount').textContent = optimizerSelected.size + ' / ' + total;
+}
+
+function setAllOptimizerSites(selected) {
+  if (!optimizerData || !optimizerData.available) return;
+  optimizerSelected = new Set(selected ? optimizerData.candidates.map(site => site.key) : []);
+  renderSiteSelection();
+}
+
+async function applySiteSelection() {
+  if (!optimizerData || !optimizerData.available) return;
+  const btn = $('siteSelectionApplyBtn');
+  const status = $('siteSelectionStatus');
+  btn.disabled = true;
+  status.textContent = t('saving');
+  const excludedKeys = optimizerData.candidates.filter(site => !optimizerSelected.has(site.key)).map(site => site.key);
+  try {
+    const res = await auth.authFetch('/admin/site-optimizer/selection', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ excludedKeys })
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || t('saveFailed'));
+    toast(t('selectionSaved') + ' · ' + d.after);
+    status.textContent = '✓';
+    await loadSiteOptimizer();
+    loadStatus();
+    loadCacheInfo();
+  } catch (e) {
+    status.textContent = e.message || t('networkError');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderSimilarGroups() {
+  const container = $('similarGroups');
+  const groups = optimizerData && optimizerData.available ? optimizerData.similarGroups : [];
+  $('similarApplyBtn').disabled = !groups.length;
+  if (!groups.length) {
+    container.innerHTML = '<div class="empty" style="margin-top:10px">' + t('noSimilarGroups') + '</div>';
+    return;
+  }
+  container.innerHTML = groups.map((group, gi) => '<div class="similar-group">'
+    + '<div class="similar-group-title">' + t('dedupConfigTitle') + ' #' + (gi + 1) + ' · ' + group.sites.length + '</div>'
+    + '<div class="similar-options">' + group.sites.map((site, si) => {
+      const recommended = site.key === group.recommendedKey;
+      const speed = site.speedMs == null ? '—' : site.speedMs + 'ms';
+      return '<label class="similar-option"><input class="similar-radio" type="radio" name="similar-group-' + gi + '"'
+        + ' data-group="' + gi + '" data-site="' + si + '"' + (site.key === group.selectedKey ? ' checked' : '') + '>'
+        + '<span><span class="similar-option-name">' + esc(site.name || site.key)
+        + (recommended ? '<span class="recommended-tag">' + t('recommended') + '</span>' : '') + '</span>'
+        + '<div class="similar-option-meta">' + esc(site.key) + ' · ' + speed + '<br>' + esc(site.api || '') + '</div></span></label>';
+    }).join('') + '</div></div>').join('');
+}
+
+function collectSimilarPreferences() {
+  if (!optimizerData || !optimizerData.similarGroups) return [];
+  const preferred = [];
+  document.querySelectorAll('.similar-radio:checked').forEach(input => {
+    const group = optimizerData.similarGroups[Number(input.dataset.group)];
+    const site = group && group.sites[Number(input.dataset.site)];
+    if (site && site.key !== group.recommendedKey) preferred.push(site.key);
+  });
+  return preferred;
+}
+
+async function persistDedupConfig(forceEnabled) {
+  const status = $('dedupStatus');
+  status.textContent = t('saving');
+  const cfg = {
+    similarDedup: forceEnabled ? true : $('similarDedupCheck').checked,
+    similarDedupThreshold: parseInt($('dedupThreshold').value) / 100,
+    preferredKeys: forceEnabled
+      ? collectSimilarPreferences()
+      : ((optimizerData && optimizerData.dedup && optimizerData.dedup.preferredKeys) || []),
+  };
+  try {
+    const res = await auth.authFetch('/admin/dedup-config', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg)
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || t('saveFailed'));
+    status.textContent = '✓';
+    toast(t('saved') + (d.applied ? ' · ' + d.after : ''));
+    await loadSiteOptimizer();
+    loadStatus();
+    loadCacheInfo();
+  } catch (e) {
+    status.textContent = e.message || t('networkError');
+  }
+}
+
+async function applySimilarMerges() {
+  await persistDedupConfig(true);
+}
+
+function renderCloudGroups() {
+  const groups = optimizerData && optimizerData.available ? optimizerData.cloudGroups : [];
+  const summary = optimizerData && optimizerData.cloudSummary;
+  $('cloudDriveSummary').textContent = summary && summary.total
+    ? Object.entries(summary.byKind).map(([kind, count]) => kind + ' ' + count).join(' · ')
+    : t('noCloudGroups');
+  $('cloudKindGrid').innerHTML = groups.map(group => '<div class="cloud-kind-card">'
+    + '<div class="cloud-kind-title"><span>' + esc(group.kind) + '</span><span class="count">' + group.sites.length + '</span></div>'
+    + '<div class="cloud-kind-sites">' + group.sites.map(site => '<div class="cloud-kind-site">' + esc(site.name || site.key) + '</div>').join('') + '</div></div>').join('');
 }
 
 async function saveCloudDriveMode() {
   const status = $('cloudDriveStatus');
   const mode = $('cloudDriveMode').value;
+  status.textContent = t('saving');
   try {
     const res = await auth.authFetch('/admin/cloud-drive', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode })
     });
-    if (status) status.textContent = res.ok ? '已保存，下次聚合生效' : t('networkError');
-  } catch {
-    if (status) status.textContent = t('networkError');
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || t('saveFailed'));
+    await loadSiteOptimizer();
+    status.textContent = '✓';
+    loadStatus();
+    loadCacheInfo();
+  } catch (e) {
+    status.textContent = e.message || t('networkError');
   }
 }
 
@@ -1239,37 +1470,43 @@ async function loadCacheInfo() {
     const updated = d.lastUpdate ? new Date(d.lastUpdate).toLocaleString('zh-CN', { hour12: false }) : '—';
     el.textContent = '最近聚合 ' + updated
       + ' · 站点 ' + d.sites + ' · 解析 ' + d.parses + ' · 直播组 ' + d.lives
-      + ' · 配置源 ' + d.sources + ' · 健康记录 ' + d.healthRecords;
+      + ' · 配置源 ' + d.sources + ' · 健康记录 ' + d.healthRecords + ' · ' + (d.cacheEntries || 0) + ' KV';
   } catch {
     el.textContent = t('failedLoad');
   }
 }
 
-async function clearCache() {
+async function clearCache(all) {
   const status = $('cacheStatus');
-  const scopes = Array.from(document.querySelectorAll('.cache-scope:checked')).map(el => el.value);
+  const scopes = all === true
+    ? ['config', 'health', 'logs']
+    : Array.from(document.querySelectorAll('.cache-scope:checked')).map(el => el.value);
   if (scopes.length === 0) {
     if (status) status.textContent = '请至少选择一项';
     return;
   }
+  if (!window.confirm(t(all === true ? 'confirmPurgeCache' : 'confirmClearCache'))) return;
+  status.textContent = t('loading');
   try {
     const res = await auth.authFetch('/admin/cache/clear', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scopes })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scopes })
     });
     const d = await res.json();
-    if (res.ok) {
-      toast(t('cacheCleared'));
-      if (status) status.textContent = t('cacheCleared');
-      loadCacheInfo();
-      if (scopes.includes('logs')) loadAggLogs();
-    } else if (status) {
-      status.textContent = d.error || t('networkError');
-    }
-  } catch {
-    if (status) status.textContent = t('networkError');
+    if (!res.ok) throw new Error(d.error || t('networkError'));
+    const message = (d.cleared ? d.cleared.length : 0) + ' ' + t('cacheDeletedCount');
+    toast(t('cacheCleared'));
+    status.textContent = message;
+    loadCacheInfo();
+    loadSiteOptimizer();
+    loadStatus();
+    if (scopes.includes('logs')) loadAggLogs();
+  } catch (e) {
+    status.textContent = e.message || t('networkError');
   }
+}
+
+function purgeAllCache() {
+  clearCache(true);
 }
 
 // --- Remove source ---
@@ -2230,27 +2467,8 @@ async function revokeHighRisk(siteKey) {
 }
 
 // ─── 去重配置 ──────────────────────────────────────────────
-async function loadDedupConfig() {
-  try {
-    const res = await auth.authFetch('/admin/dedup-config');
-    const cfg = await res.json();
-    $('similarDedupCheck').checked = cfg.similarDedup !== false;
-    const pct = Math.round((cfg.similarDedupThreshold || 0.85) * 100);
-    $('dedupThreshold').value = pct;
-    $('dedupThresholdVal').textContent = pct + '%';
-  } catch {}
-}
 async function saveDedupConfig() {
-  try {
-    const cfg = {
-      similarDedup: $('similarDedupCheck').checked,
-      similarDedupThreshold: parseInt($('dedupThreshold').value) / 100,
-    };
-    const res = await auth.authFetch('/admin/dedup-config', {
-      method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cfg)
-    });
-    if (res.ok) { $('dedupStatus').textContent = '✓'; setTimeout(() => $('dedupStatus').textContent = '', 2000); }
-  } catch {}
+  await persistDedupConfig(false);
 }
 
 // ─── 分组排序 ──────────────────────────────────────────────

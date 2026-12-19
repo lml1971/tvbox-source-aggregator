@@ -335,15 +335,24 @@ export function deduplicateStrings(arr: string[]): string[] {
   return [...new Set(arr)];
 }
 
+export interface SimilarSiteGroup {
+  id: string;
+  sites: TVBoxSite[];
+  speedMs: Record<string, number | null>;
+  recommendedKey: string;
+  selectedKey: string;
+}
+
 /**
- * 相似名称去重：按名称相似度分组，每组只保留测速最快的站点
+ * 相似名称分组：默认推荐最快站点，也允许管理台指定每组保留项。
  */
-export function deduplicateSimilarNames(
+export function planSimilarNameMerges(
   sites: TVBoxSite[],
   speedMap: Map<string, number | null>,
   threshold = 0.85,
-): TVBoxSite[] {
-  if (sites.length === 0) return sites;
+  preferredKeys: ReadonlySet<string> = new Set(),
+): { sites: TVBoxSite[]; groups: SimilarSiteGroup[] } {
+  if (sites.length === 0) return { sites, groups: [] };
 
   const parent: number[] = sites.map((_, i) => i);
   function find(x: number): number {
@@ -358,9 +367,7 @@ export function deduplicateSimilarNames(
     for (let j = i + 1; j < sites.length; j++) {
       const na = sites[i].name || sites[i].key;
       const nb = sites[j].name || sites[j].key;
-      if (nameSimilarity(na, nb) >= threshold) {
-        union(i, j);
-      }
+      if (nameSimilarity(na, nb) >= threshold) union(i, j);
     }
   }
 
@@ -372,49 +379,63 @@ export function deduplicateSimilarNames(
   }
 
   const kept: TVBoxSite[] = [];
-  let dedupCount = 0;
+  const details: SimilarSiteGroup[] = [];
   const speedOf = (site: TVBoxSite): number => {
     const speed = speedMap.get(site.key) ?? speedMap.get(site.api);
     return speed == null ? Infinity : speed;
   };
 
-  for (const [, indices] of groups) {
-    if (indices.length === 1) {
-      kept.push(sites[indices[0]]);
-      continue;
-    }
-
-    let bestIdx = indices[0];
-    let bestSpeed = speedOf(sites[bestIdx]);
-
+  for (const indices of groups.values()) {
+    let recommendedIdx = indices[0];
+    let bestSpeed = speedOf(sites[recommendedIdx]);
     for (let k = 1; k < indices.length; k++) {
       const idx = indices[k];
       const speed = speedOf(sites[idx]);
       if (speed < bestSpeed) {
         bestSpeed = speed;
-        bestIdx = idx;
+        recommendedIdx = idx;
       }
     }
 
-    kept.push(sites[bestIdx]);
-    dedupCount += indices.length - 1;
+    const preferredIdx = indices.find(idx => preferredKeys.has(sites[idx].key));
+    const selectedIdx = preferredIdx ?? recommendedIdx;
+    kept.push(sites[selectedIdx]);
 
     if (indices.length > 1) {
-      const names = indices.map((i) => {
-        const site = sites[i];
+      const groupSites = indices.map(idx => sites[idx]);
+      const speedMs: Record<string, number | null> = {};
+      for (const site of groupSites) {
         const speed = speedMap.get(site.key) ?? speedMap.get(site.api);
-        return `${site.name || site.key}(${speed ?? '?'}ms)`;
+        speedMs[site.key] = speed ?? null;
+      }
+      details.push({
+        id: groupSites.map(site => site.key).sort().join('|'),
+        sites: groupSites,
+        speedMs,
+        recommendedKey: sites[recommendedIdx].key,
+        selectedKey: sites[selectedIdx].key,
       });
-      console.log(`[dedup-similar] Group: ${names.join(' | ')} → kept: ${sites[bestIdx].name || sites[bestIdx].key}`);
+      const names = groupSites.map(site => `${site.name || site.key}(${speedMs[site.key] ?? '?'}ms)`);
+      console.log(`[dedup-similar] Group: ${names.join(' | ')} → kept: ${sites[selectedIdx].name || sites[selectedIdx].key}`);
     }
   }
 
-  if (dedupCount > 0) {
-    console.log(`[dedup-similar] Removed ${dedupCount} similar-name duplicates (threshold: ${threshold})`);
+  const removed = sites.length - kept.length;
+  if (removed > 0) {
+    console.log(`[dedup-similar] Removed ${removed} similar-name duplicates (threshold: ${threshold})`);
   }
 
   const keptSites = new Set(kept);
-  return sites.filter(site => keptSites.has(site));
+  return { sites: sites.filter(site => keptSites.has(site)), groups: details };
+}
+
+export function deduplicateSimilarNames(
+  sites: TVBoxSite[],
+  speedMap: Map<string, number | null>,
+  threshold = 0.85,
+  preferredKeys: ReadonlySet<string> = new Set(),
+): TVBoxSite[] {
+  return planSimilarNameMerges(sites, speedMap, threshold, preferredKeys).sites;
 }
 
 function nameSimilarity(a: string, b: string): number {
