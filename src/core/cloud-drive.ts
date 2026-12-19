@@ -7,6 +7,13 @@ export type CloudDriveKind =
   | '夸克' | '阿里' | '百度' | 'UC' | '天翼' | '迅雷'
   | '115' | '123' | '移动' | '盘搜索' | '其他网盘' | '公众号';
 
+export type CloudDriveMode = 'keep' | 'exclude' | 'group';
+
+const KIND_ORDER: CloudDriveKind[] = [
+  '夸克', '阿里', '百度', 'UC', '天翼', '迅雷',
+  '115', '123', '移动', '盘搜索', '其他网盘', '公众号',
+];
+
 const NAME_RULES: Array<{ kind: CloudDriveKind; pattern: RegExp }> = [
   { kind: '夸克', pattern: /夸克|quark/i },
   { kind: '阿里', pattern: /阿里云盘|阿里盘|aliyundrive|alipan/i },
@@ -77,4 +84,50 @@ export function summarizeCloudDriveSites(sites: TVBoxSite[]): {
     byKind[kind] = (byKind[kind] || 0) + 1;
   }
   return { total, byKind };
+}
+
+/** 按网盘类型分组，供管理台图形化展示。 */
+export function groupCloudDriveSites(
+  sites: TVBoxSite[],
+): Array<{ kind: CloudDriveKind; sites: TVBoxSite[] }> {
+  const groups = new Map<CloudDriveKind, TVBoxSite[]>();
+  for (const site of sites) {
+    const kind = detectCloudDriveSite(site);
+    if (!kind) continue;
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind)!.push(site);
+  }
+  return KIND_ORDER.filter(kind => groups.has(kind)).map(kind => ({ kind, sites: groups.get(kind)! }));
+}
+
+/**
+ * 网盘归类：keep 原样保留，exclude 过滤，group 添加分类前缀并集中排序。
+ * 不同站点 API 不可安全合并，因此 group 只整理展示顺序，不改写接口地址。
+ */
+export function applyCloudDriveOrganization(
+  sites: TVBoxSite[],
+  mode: CloudDriveMode,
+): { sites: TVBoxSite[]; removed: number } {
+  if (mode !== 'group') return applyCloudDriveFilter(sites, mode);
+
+  const regular: TVBoxSite[] = [];
+  const grouped = new Map<CloudDriveKind, TVBoxSite[]>();
+  for (const site of sites) {
+    const kind = detectCloudDriveSite(site);
+    if (!kind) {
+      regular.push(site);
+      continue;
+    }
+    const name = site.name || site.key;
+    const organized = name.startsWith(`【${kind}】`)
+      ? { ...site }
+      : { ...site, name: `【${kind}】${name}` };
+    if (!grouped.has(kind)) grouped.set(kind, []);
+    grouped.get(kind)!.push(organized);
+  }
+
+  return {
+    sites: [...regular, ...KIND_ORDER.flatMap(kind => grouped.get(kind) || [])],
+    removed: 0,
+  };
 }

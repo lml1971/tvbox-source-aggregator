@@ -74,8 +74,10 @@ export const KV_BG_SETTINGS = 'bg_settings';
 // 分组排序
 export const KV_GROUP_ORDER = 'group_order';
 
-// 高级去重配置
+// 高级去重配置与聚合后站点优化
 export const KV_DEDUP_CONFIG = 'dedup_config';
+export const KV_SITE_OPTIMIZE_SNAPSHOT = 'site_optimize_snapshot';
+export const KV_SITE_SELECTION = 'site_selection';
 
 // 直播禁用开关
 export const KV_LIVE_DISABLED = 'live_disabled';
@@ -91,7 +93,7 @@ export const KV_SITE_HEALTH_MAP = 'site_health_map';
 export const KV_SITE_PROBE_DEPTH = 'site_probe_depth'; // 'shallow' | 'deep'
 export const KV_SITE_AUTO_CLEAN = 'site_auto_clean';   // 'true' | 'false'
 
-// 网盘资源站点：'keep'（保留并统计）| 'exclude'（从输出中过滤）
+// 网盘资源站点：'keep'（保留）| 'exclude'（过滤）| 'group'（分类前缀并集中排序）
 export const KV_CLOUD_DRIVE_MODE = 'cloud_drive_mode';
 export const KV_CLOUD_DRIVE_REPORT = 'cloud_drive_report';
 

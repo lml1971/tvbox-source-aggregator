@@ -9,6 +9,7 @@ export class SQLiteStorage implements Storage {
   private db: Database.Database;
   private stmtGet: Database.Statement;
   private stmtPut: Database.Statement;
+  private stmtDelete: Database.Statement;
 
   constructor(dbPath: string) {
     const dir = dirname(dbPath);
@@ -20,6 +21,7 @@ export class SQLiteStorage implements Storage {
     this.db.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     this.stmtGet = this.db.prepare('SELECT value FROM kv WHERE key = ?');
     this.stmtPut = this.db.prepare('INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)');
+    this.stmtDelete = this.db.prepare('DELETE FROM kv WHERE key = ?');
   }
 
   async get(key: string): Promise<string | null> {
@@ -29,6 +31,15 @@ export class SQLiteStorage implements Storage {
 
   async put(key: string, value: string): Promise<void> {
     this.stmtPut.run(key, value);
+  }
+
+  async delete(key: string): Promise<void> {
+    this.stmtDelete.run(key);
+  }
+
+  async list(prefix = ''): Promise<string[]> {
+    const rows = this.db.prepare('SELECT key FROM kv WHERE key LIKE ?').all(`${prefix}%`) as Array<{ key: string }>;
+    return rows.map(row => row.key);
   }
 
   close(): void {

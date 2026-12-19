@@ -3,7 +3,7 @@
 import type { TVBoxConfig } from './types';
 import type { Storage } from '../storage/interface';
 
-const KV_JAR_PREFIX = 'jar:';
+export const KV_JAR_PREFIX = 'jar:';
 
 /**
  * 解析 spider/jar 字符串
