@@ -21,6 +21,7 @@ import { injectCredentials } from './core/credential-injector';
 import { loadGroupOrder, applyGroupOrder } from './core/group-order';
 import { normalizeUrl } from './core/dedup';
 import { loadCloudDriveMode, loadSimilarDedupConfig, loadSiteSelection, optimizeSites, saveSiteOptimizationSnapshot } from './core/site-optimizer';
+import { applyContentPreferences, loadContentPreferences } from './core/content-preferences';
 import { optimizeParses } from './core/parse-aggregator';
 import { logger } from './core/logger';
 import type { NameTransformConfig, EdgeProxyConfig } from './core/types';
@@ -532,6 +533,18 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
   } else {
     logger.info('aggregation', 'Step 6.8: Group order disabled or no rules, skipping');
   }
+
+  // Step 6.9: 内容净化与全局跑马灯（自定义内容覆盖来源）
+  const contentPreferences = await loadContentPreferences(storage);
+  const contentResult = applyContentPreferences(merged, contentPreferences);
+  merged = contentResult.config;
+  logger.infoFields('aggregation', 'Step 6.9: content preferences', {
+    removeMarquee: contentPreferences.removeMarquee,
+    removeAds: contentPreferences.removeAds,
+    removedMarquee: contentResult.removedMarqueeFields.length,
+    removedAds: contentResult.removedAdFields.length,
+    customMarquee: contentResult.customMarqueeApplied,
+  });
 
   // Step 7: JAR URL 改写（统一用占位符，请求时替换为实际 base URL）
   logger.infoFields('aggregation', 'Step 7: rewriting JAR URLs', { placeholder: BASE_URL_PLACEHOLDER });

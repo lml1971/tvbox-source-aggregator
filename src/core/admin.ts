@@ -750,6 +750,31 @@ ${sharedStyles}
       </div>
     </div>
 
+    <!-- 内容净化与跑马灯 -->
+    <div class="section">
+      <div class="section-title" data-i18n="contentPreferencesTitle">Content Cleanup &amp; Marquee</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="contentRemoveMarquee">
+          <span data-i18n="contentRemoveMarquee">Remove source marquee text</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="contentRemoveAds">
+          <span data-i18n="contentRemoveAds">Remove promotional and advertising display fields</span>
+        </label>
+      </div>
+      <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:12px" data-i18n="contentAdFilterNote">Ad filtering rules (ads, adblock, m3u8ads) are preserved.</div>
+      <div style="margin-bottom:10px">
+        <label class="form-label" data-i18n="customMarqueeLabel">Custom marquee (empty = no custom text)</label>
+        <textarea id="contentCustomMarquee" class="nt-textarea" maxlength="1000" placeholder="Shown as warningText and overrides source marquee" data-i18n-placeholder="customMarqueePlaceholder"></textarea>
+      </div>
+      <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:10px" data-i18n="customMarqueePriority">Custom text is kept even when source marquee removal is enabled.</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-sm" id="contentSaveBtn" onclick="saveContentPreferences()" data-i18n="saveApply">Save &amp; Apply</button>
+        <span class="status-text" id="contentPreferencesStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
+      </div>
+    </div>
+
     <!-- 分组排序 -->
     <div class="section">
       <div class="section-title" data-i18n="groupOrderTitle">Site Group Order</div>
@@ -926,7 +951,11 @@ const translations = {
     cacheCleared:'Cache deleted',
     importMulti:'Multi-repo detected', importSingle:'Single config detected',
     importAdded:'added', importDuplicates:'duplicates', importParseFailed:'Failed to parse',
-    nameTransform:'Name Transform', ntPrefix:'Prefix', ntSuffix:'Suffix',
+    nameTransform:'Name Transform',
+    contentPreferencesTitle:'Content Cleanup & Marquee', contentRemoveMarquee:'Remove source marquee text', contentRemoveAds:'Remove promotional and advertising display fields',
+    contentAdFilterNote:'Ad filtering rules (ads, adblock, m3u8ads) are preserved.', customMarqueeLabel:'Custom marquee (empty = no custom text)',
+    customMarqueePlaceholder:'Shown as warningText and overrides source marquee', customMarqueePriority:'Custom text is kept even when source marquee removal is enabled.',
+    saveApply:'Save & Apply', contentSavedApplied:'Saved and applied to the current config', contentSavedNext:'Saved; will apply after the next aggregation', ntPrefix:'Prefix', ntSuffix:'Suffix',
     ntPromoReplace:'Promo Replacement (empty = delete)', ntExtraPatterns:'Extra Clean Patterns (one regex per line)',
     ntPrefixPh:'e.g. 【RioTV】', ntSuffixPh:'e.g.  · Curated',
     ntPromoReplacePh:'e.g. Premium', ntExtraPatternsPh:'e.g. sponsor[：:]\\\\S+',
@@ -1029,7 +1058,11 @@ const translations = {
     cacheCleared:'缓存已彻底删除',
     importMulti:'检测到多仓', importSingle:'检测到单仓',
     importAdded:'已添加', importDuplicates:'重复跳过', importParseFailed:'解析失败',
-    nameTransform:'名称定制', ntPrefix:'前缀', ntSuffix:'后缀',
+    nameTransform:'名称定制',
+    contentPreferencesTitle:'内容净化与跑马灯', contentRemoveMarquee:'移除聚合来源接口的跑马灯', contentRemoveAds:'移除宣传、广告展示字段',
+    contentAdFilterNote:'保留 ads、adblock、m3u8ads 等广告过滤规则，不会降低去广告能力。', customMarqueeLabel:'自定义跑马灯（留空表示不设置）',
+    customMarqueePlaceholder:'写入 warningText，并覆盖所有来源跑马灯', customMarqueePriority:'自定义内容优先级最高，即使开启移除来源跑马灯也会保留。',
+    saveApply:'保存并立即应用', contentSavedApplied:'已保存并应用到当前聚合接口', contentSavedNext:'已保存；当前尚无配置，将在下次聚合后生效', ntPrefix:'前缀', ntSuffix:'后缀',
     ntPromoReplace:'推广替换文字（留空则删除）', ntExtraPatterns:'额外清洗正则（每行一条）',
     ntPrefixPh:'如 【RioTV】', ntSuffixPh:'如  · 精选',
     ntPromoReplacePh:'如 精选推荐', ntExtraPatternsPh:'如 sponsor[：:]\\\\S+',
@@ -1112,6 +1145,7 @@ async function loadAll() {
   loadLives();
   loadStatus();
   loadNameTransform();
+  loadContentPreferences();
   loadCronInterval();
   loadSpeedTest();
   loadEdgeProxies();
@@ -2055,6 +2089,49 @@ async function saveNameTransform() {
   btn.textContent = t('save');
   btn.className = 'btn';
   setTimeout(() => { status.textContent = ''; }, 3000);
+}
+
+// --- Content cleanup and custom marquee ---
+async function loadContentPreferences() {
+  try {
+    const res = await auth.authFetch('/admin/content-preferences');
+    if (!res.ok) return;
+    const d = await res.json();
+    $('contentRemoveMarquee').checked = d.removeMarquee === true;
+    $('contentRemoveAds').checked = d.removeAds === true;
+    $('contentCustomMarquee').value = d.customMarquee || '';
+  } catch {}
+}
+
+async function saveContentPreferences() {
+  const btn = $('contentSaveBtn');
+  const status = $('contentPreferencesStatus');
+  btn.disabled = true;
+  btn.textContent = t('saving');
+  btn.className = 'btn btn-sm loading';
+  status.textContent = '';
+  try {
+    const res = await auth.authFetch('/admin/content-preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        removeMarquee: $('contentRemoveMarquee').checked,
+        removeAds: $('contentRemoveAds').checked,
+        customMarquee: $('contentCustomMarquee').value,
+      })
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || t('saveFailed'));
+    status.textContent = d.applied && d.applied.updated ? t('contentSavedApplied') : t('contentSavedNext');
+    status.className = 'status-text success';
+  } catch (e) {
+    status.textContent = e.message || t('networkError');
+    status.className = 'status-text error';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t('saveApply');
+    btn.className = 'btn btn-sm';
+  }
 }
 
 // --- Cron Interval ---

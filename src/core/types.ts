@@ -219,6 +219,13 @@ export interface AppConfig {
   maccmsAesIv?: string;
 }
 
+// 内容净化与全局跑马灯配置
+export interface ContentPreferences {
+  removeMarquee: boolean;
+  removeAds: boolean;
+  customMarquee: string;
+}
+
 // 边缘函数代理配置
 export interface EdgeProxyConfig {
   cf?: string;      // CF Worker URL，如 "https://tvbox.rio.edu.kg"

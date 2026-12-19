@@ -3,7 +3,7 @@
 import { Hono } from 'hono';
 import type { Storage } from './storage/interface';
 import type { AppConfig, SourceEntry, MacCMSSourceEntry, LiveSourceEntry, NameTransformConfig, EdgeProxyConfig } from './core/types';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, KV_SMART_BASE_URL_ENABLED, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SITE_HEALTH_MAP, KV_SOURCE_URLS, KV_SOURCE_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE, KV_CHANNEL_PROBE_STATUS, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT, KV_SITE_OPTIMIZE_SNAPSHOT } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_LIVE_DISABLED, KV_LIVE_MERGE_MODE, KV_SMART_BASE_URL_ENABLED, KV_SITE_PROBE_DEPTH, KV_SITE_AUTO_CLEAN, KV_SITE_HEALTH_MAP, KV_SOURCE_URLS, KV_SOURCE_MAP, KV_SITE_SNAPSHOT, KV_CHANNEL_SPEED_MAP, KV_CHANNEL_MERGED_TREE, KV_CHANNEL_PROBE_STATUS, KV_CLOUD_DRIVE_MODE, KV_CLOUD_DRIVE_REPORT, KV_CONTENT_PREFERENCES, KV_SITE_OPTIMIZE_SNAPSHOT } from './core/config';
 import { getRequestBaseUrl, applyBaseUrlPlaceholder, assertHostAllowed } from './core/base-url';
 import { logger } from './core/logger';
 import { loadGroupOrder, saveGroupOrder } from './core/group-order';
@@ -11,6 +11,7 @@ import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './c
 import { normalizeUrl } from './core/dedup';
 import { parseSourceInput, parseSourceListText } from './core/source-url';
 import { previewSourceImport, importSelectedSources, type SourceImportEntry } from './core/source-import';
+import { applyContentPreferences, loadContentPreferences, normalizeContentPreferences } from './core/content-preferences';
 import { RECOMMENDED_SOURCES } from './core/recommended-sources';
 import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteSelection } from './core/site-optimizer';
 import { decodeConfigResponse } from './core/decoder';
@@ -659,6 +660,39 @@ export function createApp(deps: AppDeps): Hono {
 
     await storage.put(KV_NAME_TRANSFORM, JSON.stringify(transform));
     return c.json({ success: true });
+  });
+
+  // ─── 内容净化与自定义跑马灯 ─────────────────────────────
+  app.get('/admin/content-preferences', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    return c.json(await loadContentPreferences(storage));
+  });
+
+  app.put('/admin/content-preferences', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
+    let body: unknown;
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ error: 'Invalid preferences' }, 400);
+    const preferences = normalizeContentPreferences(body);
+    if (preferences.customMarquee.length > 1000) return c.json({ error: 'Custom marquee exceeds 1000 characters' }, 400);
+    await storage.put(KV_CONTENT_PREFERENCES, JSON.stringify(preferences));
+
+    const raw = await storage.get(KV_MERGED_CONFIG);
+    if (!raw) return c.json({ success: true, ...preferences, applied: { available: false, updated: false } });
+    const result = applyContentPreferences(JSON.parse(raw) as TVBoxConfig, preferences);
+    await storage.put(KV_MERGED_CONFIG, JSON.stringify(result.config));
+    return c.json({
+      success: true,
+      ...preferences,
+      applied: {
+        available: true,
+        updated: true,
+        removedMarquee: result.removedMarqueeFields.length,
+        removedAds: result.removedAdFields.length,
+        customMarquee: result.customMarqueeApplied,
+      },
+    });
   });
 
   // ─── 定时任务间隔 API ──────────────────────────────────
@@ -1711,6 +1745,7 @@ export function createApp(deps: AppDeps): Hono {
 
     // 重新应用 JAR proxy rewrite（与 aggregator Step 7 一致）
     result = await rewriteJarUrls(result, BASE_URL_PLACEHOLDER, storage);
+    result = applyContentPreferences(result, await loadContentPreferences(storage)).config;
     await storage.put(KV_MERGED_CONFIG, JSON.stringify(result));
   }
 

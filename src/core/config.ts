@@ -95,6 +95,7 @@ export const KV_SITE_AUTO_CLEAN = 'site_auto_clean';   // 'true' | 'false'
 
 // 网盘资源站点：'keep'（保留）| 'exclude'（过滤）| 'group'（分类前缀并集中排序）
 export const KV_CLOUD_DRIVE_MODE = 'cloud_drive_mode';
+export const KV_CONTENT_PREFERENCES = 'content_preferences';
 export const KV_CLOUD_DRIVE_REPORT = 'cloud_drive_report';
 
 // Builder 源追踪

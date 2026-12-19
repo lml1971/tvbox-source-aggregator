@@ -111,6 +111,9 @@ test('管理台包含优化和批量导入界面，脚本可解析且静态元�
   assert.match(adminHtml, /id="importFile"/);
   assert.match(adminHtml, /id="importPreviewRows"/);
   assert.match(adminHtml, /id="importProgressBar"/);
+  assert.match(adminHtml, /id="contentRemoveMarquee"/);
+  assert.match(adminHtml, /id="contentRemoveAds"/);
+  assert.match(adminHtml, /id="contentCustomMarquee"/);
   assert.match(adminHtml, /id="siteSelectionList"/);
   assert.match(adminHtml, /id="similarGroups"/);
   assert.match(adminHtml, /id="cloudKindGrid"/);
