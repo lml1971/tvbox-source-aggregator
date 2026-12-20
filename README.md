@@ -1,255 +1,208 @@
 # TVBox Source Aggregator
 
-将多个 TVBox 配置源合并成一个稳定的聚合地址。自动测速筛选、站点级去重、Spider JAR 智能分配。
+将多个 TVBox 配置、MacCMS 资源站和直播源整理成一个稳定的客户端地址。服务会抓取并解析上游配置，完成合并、去重、验活、过滤和 JAR 代理改写，再把结果缓存下来供 TVBox 客户端使用。
 
-支持三种部署方式：**Cloudflare Worker**（免费）、**Docker**（一行命令）、**本地运行**（一键脚本）。
+支持 **Docker、Node.js 和 Cloudflare Worker** 三种运行方式。
 
-## 功能
+> 本仓库 fork 自 [riowang88/tvbox-source-aggregator](https://github.com/riowang88/tvbox-source-aggregator)。本说明对应当前代码，旧文档中的 Gitee 克隆地址和 zbape 测速配置已不再适用。
 
-- **多源聚合** — 添加多个 TVBox 配置 JSON 地址，自动合并为一个
-- **站点去重** — 不同源中的相同站点只保留一份
-- **Spider JAR 智能分配** — 自动处理 type:3 站点的 JAR 依赖冲突
-- **测速筛选**（可选） — 自动过滤不可达或高延迟的源
-- **管理后台** — 网页端添加/删除源，触发刷新
-- **定时更新** — 每天自动重新聚合，客户端无感知
-- **容错设计** — 聚合失败时保留上次有效缓存
+## 功能概览
 
----
+- **多源聚合**：合并 `sites`、`parses`、`lives`、`hosts`、`rules`、`doh`、`ads`、`flags`、`ijk`、`headers` 等配置字段。
+- **配置导入**：支持远程配置 URL、直接导入 JSON、多仓配置展开，以及部分加密或图片伪装配置的解码。
+- **去重与清理**：站点、解析和直播地址去重；支持相似站点处理、黑名单、正则规则、空条目和本地无效引用清理。
+- **Spider / JAR 处理**：根据 type 3 站点的引用情况选择全局 Spider，为需要独立 JAR 的站点保留依赖，并通过本地或 Worker 代理统一改写地址。
+- **站点与解析验活**：检查源地址响应、站点 API、CMS 分类和远程依赖，可配置超时与验活深度；不再需要第三方 zbape API Key。
+- **直播聚合**：支持 M3U / TXT 等直播源，可按来源保留分组或按频道合并；Node.js / Docker 还支持频道级测速与排序。
+- **MacCMS 集成**：将 MacCMS 资源站转换为 TVBox 站点，可配合边缘代理使用。
+- **网页管理**：管理配置源、直播源、MacCMS、网盘凭证、搜索配额、分组顺序、屏蔽规则和更新策略，并查看健康状态及聚合日志。
+- **可视化编辑与构建**：配置编辑器可筛选和修改聚合结果；Node.js / Docker 的 Builder 可挑选条目、维护多套方案并导出离线 ZIP。
+- **缓存与定时任务**：抓取不到有效配置时保留已有缓存；支持手动刷新和按设定间隔自动聚合。
 
-## 部署方式一：Docker（推荐）
+## 快速开始：Docker
 
-最简单的部署方式，适合有服务器/NAS 的用户。
+适合服务器、NAS 或需要长期运行的局域网设备。
 
-### 1. 克隆仓库
+### 1. 获取项目
 
 ```bash
-git clone https://gitee.com/tengxiaobao/tvbox-source-aggregator.git
+git clone https://github.com/lml1971/tvbox-source-aggregator.git
 cd tvbox-source-aggregator
 ```
 
-### 2. 配置环境变量
+### 2. 配置服务
 
 ```bash
 cp .env.example .env
 ```
 
-编辑 `.env`，至少修改 `ADMIN_TOKEN`：
+至少修改 `.env` 中的以下两项：
 
+```dotenv
+ADMIN_TOKEN=请替换为高强度管理密码
+BASE_URL=http://192.168.1.100:5678
 ```
-ADMIN_TOKEN=你的管理密码
-PORT=5678
-```
+
+`BASE_URL` 必须改成 TVBox 客户端实际能够访问的宿主机地址和端口，用于生成 JAR、直播及图片等代理地址，不要直接照抄示例 IP。
 
 ### 3. 启动
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-完成！访问 `http://你的IP:5678/admin` 管理源。
+默认端口为 `5678`，数据保存在项目目录的 `./data`，容器重启后仍会保留。
 
-### 常用命令
+常用命令：
 
 ```bash
-docker compose logs -f      # 查看日志
-docker compose restart      # 重启
-docker compose down         # 停止
-docker compose up -d --build  # 重新构建并启动
+docker compose logs -f       # 查看日志
+docker compose restart       # 重启
+docker compose down          # 停止并删除容器
+docker compose up -d --build # 修改代码或配置后重新构建
 ```
 
----
+启动后访问：
 
-## 部署方式二：一键脚本
+- 管理后台：`http://你的地址:5678/admin`
+- 状态面板：`http://你的地址:5678/status`
+- TVBox 聚合配置：`http://你的地址:5678/`
 
-适合没有 Docker 但有 Node.js 环境的用户（需要 Node.js 18+）。
+## 本地 Node.js 运行
 
-### 1. 克隆仓库
+要求 **Node.js 18 或更高版本，建议 Node.js 20**。
 
 ```bash
-git clone https://gitee.com/tengxiaobao/tvbox-source-aggregator.git
+git clone https://github.com/lml1971/tvbox-source-aggregator.git
 cd tvbox-source-aggregator
+npm start
 ```
 
-### 2. 一键启动
+首次启动会检查 Node.js 版本、安装依赖、创建数据目录、引导设置管理密码和端口，然后编译并启动服务。
 
-**Mac 用户**：双击项目目录中的 `start.command` 文件
+也可以使用：
 
-**Windows 用户**：双击项目目录中的 `start.bat` 文件
+- Windows：双击 `start.bat`
+- macOS：双击 `start.command`
 
-**命令行用户**：
-```bash
-node scripts/start.js
-```
+本地运行优先使用 SQLite；SQLite 不可用时自动降级为 JSON 文件。数据默认写入 `./data`，可通过 `DATA_DIR` 修改。
 
-首次启动会自动完成：
-- 检查 Node.js 版本
-- 安装依赖
-- 创建数据目录
-- 引导配置 `.env`（提示设置管理密码）
-- 检查端口是否可用
-- 编译并启动服务
+## Cloudflare Worker 部署
 
-### 后台运行
+适合不希望维护服务器的场景。需要 Cloudflare 账号、Node.js 18+ 和 Wrangler。
+
+### 1. 安装并登录
 
 ```bash
-# 使用 pm2
-npm install -g pm2
-pm2 start scripts/start.js --name tvbox
-
-# 或使用 nohup
-nohup node scripts/start.js > tvbox.log 2>&1 &
-```
-
----
-
-## 部署方式三：Cloudflare Worker
-
-免费，不需要自己的服务器。适合有 Cloudflare 账号的用户。
-
-### 1. 准备环境
-
-- [Cloudflare 账号](https://dash.cloudflare.com/sign-up)（免费）
-- Node.js 18+
-
-### 2. 克隆仓库
-
-```bash
-git clone https://gitee.com/tengxiaobao/tvbox-source-aggregator.git
+git clone https://github.com/lml1971/tvbox-source-aggregator.git
 cd tvbox-source-aggregator
 npm install
-```
-
-### 3. 登录 Cloudflare
-
-```bash
 npx wrangler login
 ```
 
-### 4. 创建 KV 存储
+### 2. 创建并绑定 KV
 
 ```bash
 npx wrangler kv namespace create KV
 npx wrangler kv namespace create KV --preview
 ```
 
-将输出的 `id` 和 `preview_id` 填入 `wrangler.toml`。
+把命令返回的 `id` 和 `preview_id` 填入 `wrangler.toml` 的 `[[kv_namespaces]]`。**不要直接沿用仓库中已有的 KV ID**，否则无法绑定到你自己的 Cloudflare 账号。
 
-### 5. 设置密码
+### 3. 设置管理密码和外部地址
 
 ```bash
-echo "your-admin-password" | npx wrangler secret put ADMIN_TOKEN
+npx wrangler secret put ADMIN_TOKEN
 ```
 
-### 6. 部署
+同时把 `wrangler.toml` 中的 `WORKER_BASE_URL` 改成你的 Worker 或可公开访问的自定义域名。该地址会写入需要由客户端访问的代理配置。
+
+如需自定义域名，还要按自己的域名和 Zone ID 修改 `routes`，不要保留示例配置。
+
+### 4. 部署
 
 ```bash
 npm run deploy
 ```
 
-### 7. 自定义域名（推荐）
+Worker 使用 KV 保存配置和缓存。`wrangler.toml` 每小时触发一次定时检查，实际是否执行由管理后台设置的聚合间隔决定，默认每天一次。
 
-Workers 默认的 `*.workers.dev` 域名在部分网络环境下不可直接访问。如果你有托管在 Cloudflare 的域名：
+**功能差异：** Worker 支持聚合、站点验活、管理后台和配置编辑；Builder 离线包导出及频道级测速仅在 Node.js / Docker 入口启用。
 
-1. 在 Cloudflare DNS 添加记录：`AAAA tvbox 100::` （已代理）
-2. 取消 `wrangler.toml` 中 `routes` 的注释，填入你的域名和 Zone ID
+## 添加源并接入 TVBox
 
----
+1. 打开 `/admin`，使用 `ADMIN_TOKEN` 登录。
+2. 添加一个或多个 TVBox 配置 JSON 地址；也可以按需导入 JSON、直播源或 MacCMS 资源站。
+3. 点击刷新，等待聚合完成。
+4. 打开 `/status` 检查源数量、站点数量和失败状态。
+5. 在 TVBox 的接口地址中填入：
 
-## 使用
-
-### 添加源
-
-打开管理后台 `http://你的地址/admin`，输入密码登录：
-
-- **添加源**：输入 TVBox 配置 JSON URL，点击 Add
-- **删除源**：点击源旁边的 Remove
-- **刷新**：点击 Refresh 触发一次聚合
-
-### TVBox 配置
-
-将你的聚合地址填入 TVBox 的接口地址：
-
-```
+```text
 http://你的地址:5678/
 ```
 
-### 端点说明
+Worker 部署则填入对应的 `https://<你的 Worker 域名>/`。
+
+## 常用端点
 
 | 端点 | 方法 | 说明 |
-|------|------|------|
-| `/` | GET | TVBox 配置 JSON（客户端填这个地址） |
-| `/status` | GET | 监控仪表盘页面 |
-| `/status-data` | GET | 状态数据 JSON |
-| `/admin` | GET | 管理后台（密码保护） |
-| `/admin/sources` | GET/POST/DELETE | 源管理 API（密码保护） |
-| `/refresh` | POST | 手动触发聚合刷新 |
+| --- | --- | --- |
+| `/` | GET | 完整 TVBox 聚合配置，客户端通常填这个地址 |
+| `/index.json` | GET | 下载完整配置 JSON |
+| `/live-config` | GET | 输出纯直播 TXT 配置 |
+| `/live.json` | GET | 下载仅含 `lives` 的 JSON |
+| `/status` | GET | 状态监控页面 |
+| `/status-data` | GET | 状态统计 JSON |
+| `/source-status` | GET | 上游源健康状态 |
+| `/admin` | GET | 管理后台 |
+| `/admin/config-editor` | GET | 可视化配置编辑器 |
+| `/builder` | GET | 配置构建器，仅 Node.js / Docker |
+| `/refresh` | POST | 手动执行一次聚合 |
+| `/version` | GET | 当前版本与提交信息 |
 
----
+管理 API 使用 Bearer Token。手动刷新示例：
 
-## 可选：测速功能
-
-注册 [zbape.com](https://www.zbape.com) 获取免费 API Key。
-
-**Docker / 本地**：在 `.env` 中设置：
-```
-ZBAPE_API_KEY=your-api-key
-```
-
-**Cloudflare Worker**：
 ```bash
-echo "your-api-key" | npx wrangler secret put ZBAPE_API_KEY
+curl -X POST \
+  -H "Authorization: Bearer 你的管理密码" \
+  http://127.0.0.1:5678/refresh
 ```
 
-开启后，每次聚合会自动测速并过滤高延迟源。
-
----
-
-## 项目结构
-
-```
-├── src/
-│   ├── core/              # 业务逻辑
-│   │   ├── fetcher.ts     # 批量 fetch 配置 JSON
-│   │   ├── parser.ts      # 配置规范化
-│   │   ├── merger.ts      # 站点级合并引擎
-│   │   ├── dedup.ts       # 去重逻辑
-│   │   ├── speedtest.ts   # zbape.com 测速 API
-│   │   ├── admin.ts       # 管理后台页面
-│   │   ├── dashboard.ts   # 监控仪表盘页面
-│   │   ├── types.ts       # TypeScript 类型
-│   │   └── config.ts      # 配置常量
-│   ├── storage/           # 存储抽象层
-│   │   ├── interface.ts   # Storage 接口
-│   │   ├── kv.ts          # Cloudflare KV 适配
-│   │   ├── sqlite.ts      # SQLite 实现
-│   │   └── json-file.ts   # JSON 文件降级
-│   ├── routes.ts          # HTTP 路由（Hono）
-│   ├── aggregator.ts      # 聚合流程编排
-│   ├── cf-entry.ts        # Cloudflare Worker 入口
-│   └── node-entry.ts      # Node.js 入口
-├── scripts/
-│   ├── start.js           # 一键启动脚本
-│   └── build.js           # Node.js 构建脚本
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example           # 环境变量模板
-├── wrangler.toml          # CF Worker 配置
-└── package.json
-```
+如果设置了独立的 `REFRESH_TOKEN`，刷新接口也可使用该 Token。
 
 ## 环境变量
 
-| 变量 | 说明 | 默认值 |
-|------|------|--------|
-| `ADMIN_TOKEN` | 管理后台密码（必填） | - |
-| `PORT` | 服务端口（Docker/本地） | `5678` |
-| `CRON_SCHEDULE` | 定时聚合 Cron（UTC） | `0 5 * * *` |
-| `ZBAPE_API_KEY` | zbape.com 测速 API 密钥 | - |
-| `REFRESH_TOKEN` | 刷新接口独立 Token | - |
-| `SPEED_TIMEOUT_MS` | 源延迟阈值 | `5000` |
-| `FETCH_TIMEOUT_MS` | fetch 配置超时 | `5000` |
-| `DATA_DIR` | 数据存储目录（Docker/本地） | `./data` |
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ADMIN_TOKEN` | 无 | 管理后台和管理 API 密码，必须设置 |
+| `PORT` | `5678` | Node.js / Docker 服务端口 |
+| `BASE_URL` | 自动探测 | 客户端可访问的外部地址；Docker 部署应明确设置 |
+| `REFRESH_TOKEN` | 空 | `/refresh` 独立 Token；留空时使用 `ADMIN_TOKEN` |
+| `CRON_SCHEDULE` | `0 5 * * *` | Node.js 定时聚合 Cron，UTC 时区；后台间隔设置优先 |
+| `SPEED_TIMEOUT_MS` | `5000` | 配置源抓取耗时筛选阈值，毫秒 |
+| `SITE_TIMEOUT_MS` | `3000` | 站点 API 验活超时，毫秒 |
+| `FETCH_TIMEOUT_MS` | `5000` | 抓取上游配置和直播内容的超时，毫秒 |
+| `DATA_DIR` | `./data` | Node.js 数据目录 |
+| `WORKER_BASE_URL` | 空 | Worker 的外部访问地址，用于代理 URL 改写 |
+
+自动导入为可选功能，相关变量包括 `SCRAPE_SOURCE_URL`、`SCRAPE_SOURCE_REFERER`、`MACCMS_API_URL`、`MACCMS_AES_KEY` 和 `MACCMS_AES_IV`。不需要自动抓取时无需配置。
+
+## 安全与使用说明
+
+- 不要使用 Compose 示例中的默认 `changeme`，也不要把管理密码提交到仓库。
+- `/`、`/index.json` 和直播配置是客户端读取端点，默认不要求管理认证；公网部署前应确认输出内容可以公开。
+- 第三方配置可能失效、变动或包含不可用内容，验活和缓存不能保证所有站点始终正常。
+- 请仅聚合你有权访问和分发的内容，并遵守来源服务条款及当地法律法规。
+
+## 开发与测试
+
+```bash
+npm install
+npm run build:node  # 构建 Node.js 服务
+npm test            # 运行测试
+npm run dev:cf      # 本地启动 Worker 开发环境
+```
 
 ## License
 
-MIT
+[MIT](LICENSE)
