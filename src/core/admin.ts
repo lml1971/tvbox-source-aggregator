@@ -6,7 +6,7 @@ export const adminHtml = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TVBox Aggregator - Admin</title>
+<title data-i18n="pageTitle">TVBox Aggregator - Admin</title>
 <style>
 ${sharedStyles}
 
@@ -281,6 +281,15 @@ ${sharedStyles}
 .optimizer-site-name{font-size:0.82rem;color:var(--text-bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .optimizer-site-api{font-family:var(--mono);font-size:0.64rem;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .optimizer-site-type{font-family:var(--mono);font-size:0.65rem;color:var(--text-dim);text-align:right}
+.optimizer-order-list{max-height:420px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.optimizer-order-row{display:grid;grid-template-columns:24px 34px minmax(0,1fr) 68px;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--surface)}
+.optimizer-order-row:last-child{border-bottom:none}
+.optimizer-order-row.dragging{opacity:0.45}
+.optimizer-order-row.drag-over{border-top:2px solid var(--blue)}
+.optimizer-drag-handle{cursor:grab;color:var(--text-dim);font-size:1rem;user-select:none;touch-action:none}
+.optimizer-order-index{font-family:var(--mono);font-size:0.7rem;color:var(--text-dim);text-align:right}
+.optimizer-order-actions{display:flex;gap:4px}
+.optimizer-order-actions .btn{padding:3px 8px;min-width:28px}
 .similar-group{padding:12px;margin-top:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px}
 .similar-group-title{font-size:0.78rem;color:var(--text-dim);margin-bottom:8px}
 .similar-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
@@ -302,7 +311,7 @@ ${sharedStyles}
   .tab{padding:12px 14px;font-size:0.65rem}
 }
 </style>
-<script>(function(){var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t)})()</script>
+<script>(function(){var t=localStorage.getItem('theme')||'light';document.documentElement.setAttribute('data-theme',t)})()</script>
 </head>
 <body style="opacity:0">
 
@@ -327,10 +336,10 @@ ${sharedStyles}
         <button class="lang-toggle" id="langToggle" onclick="doToggleLang()">中文</button>
       </div>
     </div>
-    <h1 class="header-title">Source <span>Manager</span></h1>
+    <h1 class="header-title" data-i18n="headerTitle">Source <span>Manager</span></h1>
     <nav class="header-nav">
       <a href="/admin/config-editor" data-i18n="navConfigEditor">Config Editor</a>
-      <a href="/builder">Builder</a>
+      <a href="/builder" data-i18n="navBuilder">Builder</a>
       <a href="/status" data-i18n="navDashboard">Dashboard</a>
     </nav>
     <!-- Aggregation status bar -->
@@ -360,7 +369,7 @@ ${sharedStyles}
       <div class="add-form">
         <input class="name-input" type="text" id="addName" placeholder="Name (optional)" data-i18n-placeholder="nameOptional">
         <input type="url" id="addUrl" placeholder="TVBox config JSON URL" data-i18n-placeholder="configJsonUrl">
-        <input class="name-input" type="text" id="addConfigKey" placeholder="Config Key (optional, for AES ECB)">
+        <input class="name-input" type="text" id="addConfigKey" placeholder="Config Key (optional, for AES ECB)" data-i18n-placeholder="configKeyPh">
         <button class="btn" id="addBtn" onclick="addSource()" data-i18n="add">Add</button>
       </div>
     </div>
@@ -402,7 +411,7 @@ ${sharedStyles}
           <button class="btn btn-sm" id="importSelectedBtn" onclick="importSelectedPreviewSources()" data-i18n="importSelectedAction">Import selected</button>
         </div>
         <div class="import-preview-list">
-          <div class="import-preview-head"><span></span><span data-i18n="sqName">Name</span><span>URL / API</span><span data-i18n="sqReason">Status</span></div>
+          <div class="import-preview-head"><span></span><span data-i18n="sqName">Name</span><span data-i18n="urlApiHeader">URL / API</span><span data-i18n="sqReason">Status</span></div>
           <div id="importPreviewRows"></div>
         </div>
         <div class="import-progress" id="importProgress">
@@ -428,7 +437,7 @@ ${sharedStyles}
         <span class="count" id="sourceCount">0</span>
       </div>
       <div class="source-list" id="sourceList">
-        <div class="empty">Loading sources...</div>
+        <div class="empty" data-i18n="loadingSources">Loading sources...</div>
       </div>
     </div>
   </div>
@@ -459,7 +468,7 @@ ${sharedStyles}
         <span class="count" id="mcCount">0</span>
       </div>
       <div class="source-list" id="mcList">
-        <div class="empty">Loading MacCMS sources...</div>
+        <div class="empty" data-i18n="loadingMacCMS">Loading MacCMS sources...</div>
       </div>
     </div>
   </div>
@@ -483,7 +492,7 @@ ${sharedStyles}
         <span class="count" id="liveCount">0</span>
       </div>
       <div class="source-list" id="liveList">
-        <div class="empty">Loading live sources...</div>
+        <div class="empty" data-i18n="loadingLives">Loading live sources...</div>
       </div>
     </div>
 
@@ -562,6 +571,16 @@ ${sharedStyles}
     </div>
 
     <div class="section">
+      <div class="section-title" data-i18n="siteOrderTitle">Selected Site Order</div>
+      <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:10px" data-i18n="siteOrderDesc">Drag a row or use the up/down buttons. Save to apply immediately and keep this order for every future aggregation.</div>
+      <div class="optimizer-toolbar">
+        <button class="btn btn-sm" id="siteOrderApplyBtn" onclick="applySiteOrder()" data-i18n="applyOrder">Save site order</button>
+        <span class="status-text" id="siteOrderStatus"></span>
+      </div>
+      <div class="optimizer-order-list" id="siteOrderList"><div class="empty" data-i18n="loadingStatus">Loading...</div></div>
+    </div>
+
+    <div class="section">
       <div class="section-title" data-i18n="dedupConfigTitle">Similar Site Merge</div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -631,7 +650,7 @@ ${sharedStyles}
         </div>
         <div style="flex:1;min-width:200px">
           <label class="form-label" data-i18n="cloudCredentialValue">Credential (cookie / token / JSON)</label>
-          <input id="manualCredValue" class="nt-input" style="width:100%" placeholder="cookie=xxx; token=yyy">
+          <input id="manualCredValue" class="nt-input" style="width:100%" placeholder="cookie=xxx; token=yyy" data-i18n-placeholder="credentialValuePh">
         </div>
         <button class="btn btn-sm" onclick="manualPasteCredential()" data-i18n="save">Save</button>
       </div>
@@ -650,7 +669,7 @@ ${sharedStyles}
             <thead>
               <tr>
                 <th data-i18n="cloudRiskName">Name</th>
-                <th>Spider</th>
+                <th data-i18n="spiderHeader">Spider</th>
                 <th data-i18n="cloudRiskLevel">Risk</th>
                 <th data-i18n="cloudRiskPlatforms">Platforms</th>
                 <th data-i18n="cloudRiskDomains">3rd Party</th>
@@ -699,11 +718,11 @@ ${sharedStyles}
       <div style="margin-bottom:6px;font-size:0.8rem;color:var(--text-secondary)" data-i18n="edgeProxiesDesc">Configure edge function URLs for proxy fallback (fetch retry + image CDN). Local Docker mode only.</div>
       <div class="nt-grid">
         <div>
-          <label class="form-label">Cloudflare Worker URL</label>
+          <label class="form-label" data-i18n="edgeCfLabel">Cloudflare Worker URL</label>
           <input type="text" id="edgeCfUrl" class="nt-input" placeholder="https://tvbox.example.com">
         </div>
         <div>
-          <label class="form-label">Vercel Proxy URL</label>
+          <label class="form-label" data-i18n="edgeVercelLabel">Vercel Proxy URL</label>
           <input type="text" id="edgeVercelUrl" class="nt-input" placeholder="https://fetch.example.com">
         </div>
       </div>
@@ -784,8 +803,8 @@ ${sharedStyles}
           <span data-i18n="groupOrderEnabled">Enable group ordering</span>
         </label>
         <select id="groupOrderUnmatched" class="nt-input" style="width:auto;min-width:120px" onchange="saveGroupOrder()">
-          <option value="after">Unmatched → after</option>
-          <option value="before">Unmatched → before</option>
+          <option value="after" data-i18n-text="unmatchedAfter">Unmatched → after</option>
+          <option value="before" data-i18n-text="unmatchedBefore">Unmatched → before</option>
         </select>
         <span class="status-text" id="groupOrderStatus" style="font-family:var(--mono);font-size:0.75rem"></span>
       </div>
@@ -798,10 +817,10 @@ ${sharedStyles}
       <div class="section-title" data-i18n="bgSettingsTitle">Background Settings</div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
         <select id="bgType" class="nt-input" style="width:auto;min-width:120px" onchange="onBgTypeChange()">
-          <option value="default">Default</option>
-          <option value="image">Image URL</option>
-          <option value="solid">Solid Color</option>
-          <option value="gradient">Gradient</option>
+          <option value="default" data-i18n-text="bgDefault">Default</option>
+          <option value="image" data-i18n-text="bgImage">Image URL</option>
+          <option value="solid" data-i18n-text="bgSolid">Solid Color</option>
+          <option value="gradient" data-i18n-text="bgGradient">Gradient</option>
         </select>
       </div>
       <div id="bgImageGroup" style="display:none;margin-bottom:10px">
@@ -886,9 +905,29 @@ ${sharedUi}
 // --- i18n ---
 const translations = {
   en: {
+    pageTitle:'TVBox Aggregator - Admin',
     loginTitle:'Admin Access', loginSubtitle:'TVBox Aggregator Management',
     invalidToken:'Invalid token', enterToken:'Enter admin token', login:'Login',
     connectionFailed:'Connection failed',
+    headerTitle:'Source <span>Manager</span>', navBuilder:'Builder', tabCloud:'Cloud Accounts',
+    urlApiHeader:'URL / API', loadingSources:'Loading sources...', loadingMacCMS:'Loading MacCMS sources...', loadingLives:'Loading live sources...',
+    configKeyPh:'Config key (optional, for AES ECB)', credentialValuePh:'cookie=xxx; token=yyy, or username:password',
+    siteType:'Type', siteOrderTitle:'Selected Site Order', siteOrderDesc:'Drag a row or use the up/down buttons. Save to apply immediately and keep this order for every future aggregation.',
+    applyOrder:'Save site order', orderSaved:'Site order saved and applied', moveUp:'Move up', moveDown:'Move down', dragToOrder:'Drag to reorder', noSelectedSites:'No selected sites. Select sites above first.',
+    cloudLogin:'Cloud Account Login', cloudManualPaste:'Manual Credential Paste', cloudPlatform:'Platform', cloudCredentialValue:'Credential (cookie / token / JSON)',
+    cloudRiskManagement:'Credential Risk Management', cloudLoadReport:'Load Risk Report', cloudRiskName:'Site', cloudRiskLevel:'Risk', cloudRiskPlatforms:'Required Platforms', cloudRiskDomains:'Third-party Servers', cloudRiskAction:'Action',
+    spiderHeader:'Spider Script', edgeCfLabel:'Cloudflare Worker URL', edgeVercelLabel:'Vercel Proxy URL',
+    unmatchedAfter:'Unmatched groups → after', unmatchedBefore:'Unmatched groups → before', bgDefault:'Default background', bgImage:'Image background', bgSolid:'Solid background', bgGradient:'Gradient background',
+    cloudStatusActive:'Active', cloudStatusExpired:'Expired', cloudStatusNotSet:'Not set', scanQr:'Scan QR', logout:'Logout', cancel:'Cancel',
+    qrFailed:'QR code generation failed', qrGenerateFailed:'QR code generation failed: ', qrWaiting:'Waiting for scan...', qrExpired:'QR code expired',
+    loginSuccessful:'Login successful', qrScanned:'Scanned, waiting for confirmation...', qrExpiredRetry:'QR code expired. Close and try again.', qrCodeAlt:'Login QR code',
+    usernameEmail:'Username or email', password:'Password', platformSaved:'Credentials saved', loginFailed:'Login failed', confirmLogout:'Log out of ', loggedOut:'Logged out', credentialRequired:'Please enter credentials',
+    riskLevelSafe:'Safe', riskLevelLow:'Low risk', riskLevelHigh:'High risk', riskLevelUnaudited:'Unaudited', riskAllow:'Allow', riskRevoke:'Revoke', riskDenied:'Denied',
+    confirmAllowHighRisk:'Allow credential injection for this site? Your login information may be sent to third-party servers: ', riskAllowed:'Allowed', riskRevoked:'Revoked',
+    operationFailed:'Operation failed', loadFailed:'Load failed', unnamed:'Unnamed', errorPrefix:'Error: ', maccmsAdded:'MacCMS sources added', sourcesImported:'Sources imported',
+    noGroupRules:'No group rules yet', groupNamePh:'Group name', groupKeywordsPh:'Keywords, comma-separated',
+    noAggLogs:'No aggregation logs yet.', logSources:'Sources', logSites:'Sites', logParses:'Parsers', logLives:'Live groups', logFailed:'Failed sources', logError:'Error', confirmClearLogs:'Clear all aggregation logs?',
+    jsExcluded:'JS sources excluded', searchable:'searchable', truncated:'over limit', pinned:'pinned',
     headerLabel:'Admin Console', navConfigEditor:'Config Editor', navDashboard:'Dashboard',
     tabSources:'Sources', tabMacCMS:'MacCMS', tabLive:'Live', tabOptimize:'Optimize', tabSettings:'Settings', tabAggLogs:'Logs',
     optimizerSelectionTitle:'Aggregated Site Selection', optimizerSelectionDesc:'Select from probed and optimized sites. Changes apply immediately and persist across future aggregations.',
@@ -993,18 +1032,38 @@ const translations = {
     footer:'TVBox Source Aggregator &middot; Admin Console',
   },
   zh: {
+    pageTitle:'TVBox 聚合源管理台',
     loginTitle:'管理登录', loginSubtitle:'TVBox 聚合器管理',
     invalidToken:'无效的令牌', enterToken:'请输入管理令牌', login:'登录',
     connectionFailed:'连接失败',
+    headerTitle:'聚合源 <span>管理台</span>', navBuilder:'配置构建器', tabCloud:'网盘账号',
+    urlApiHeader:'地址 / 接口', loadingSources:'正在加载聚合源...', loadingMacCMS:'正在加载 MacCMS 源...', loadingLives:'正在加载直播源...',
+    configKeyPh:'解密密钥（可选，用于 AES ECB 解密）', credentialValuePh:'粘贴浏览器登录信息；账号平台可填写 用户名:密码',
+    siteType:'类型', siteOrderTitle:'已选站点排序', siteOrderDesc:'拖动整行或点击上移、下移按钮调整顺序；保存后立即生效，以后每次聚合都会沿用这个顺序。',
+    applyOrder:'保存站点顺序', orderSaved:'站点顺序已保存并应用', moveUp:'上移', moveDown:'下移', dragToOrder:'拖动排序', noSelectedSites:'暂无已勾选站点，请先在上方选择。',
+    cloudLogin:'网盘账号登录', cloudManualPaste:'手动填写登录凭证', cloudPlatform:'网盘平台', cloudCredentialValue:'登录凭证（浏览器登录信息或 JSON）',
+    cloudRiskManagement:'凭证安全管理', cloudLoadReport:'生成风险报告', cloudRiskName:'站点名称', cloudRiskLevel:'风险等级', cloudRiskPlatforms:'需要的网盘账号', cloudRiskDomains:'第三方服务器', cloudRiskAction:'操作',
+    spiderHeader:'爬虫脚本', edgeCfLabel:'Cloudflare Worker 地址', edgeVercelLabel:'Vercel 代理地址',
+    unmatchedAfter:'未匹配的分组排在后面', unmatchedBefore:'未匹配的分组排在前面', bgDefault:'默认背景', bgImage:'图片背景', bgSolid:'纯色背景', bgGradient:'渐变背景',
+    cloudStatusActive:'有效', cloudStatusExpired:'已过期', cloudStatusNotSet:'未登录', scanQr:'扫码登录', logout:'退出登录', cancel:'取消',
+    qrFailed:'二维码生成失败', qrGenerateFailed:'二维码生成失败：', qrWaiting:'等待扫码...', qrExpired:'二维码已过期',
+    loginSuccessful:'登录成功', qrScanned:'已扫码，请在手机上确认登录...', qrExpiredRetry:'二维码已过期，请关闭后重新扫码。', qrCodeAlt:'登录二维码',
+    usernameEmail:'用户名或邮箱', password:'密码', platformSaved:'登录信息已保存', loginFailed:'登录失败', confirmLogout:'确定退出 ', loggedOut:'已退出登录', credentialRequired:'请输入登录凭证',
+    riskLevelSafe:'安全', riskLevelLow:'低风险', riskLevelHigh:'高风险', riskLevelUnaudited:'未检查', riskAllow:'允许', riskRevoke:'撤销允许', riskDenied:'已拒绝',
+    confirmAllowHighRisk:'确定允许向这个站点提供登录凭证吗？登录信息可能被发送到第三方服务器：', riskAllowed:'已允许', riskRevoked:'已撤销',
+    operationFailed:'操作失败', loadFailed:'加载失败', unnamed:'未命名', errorPrefix:'错误：', maccmsAdded:'已添加 MacCMS 源', sourcesImported:'已导入源数量',
+    noGroupRules:'暂无分组规则', groupNamePh:'分组名称', groupKeywordsPh:'关键词，用逗号分隔',
+    noAggLogs:'暂无聚合日志。', logSources:'聚合源', logSites:'站点', logParses:'解析', logLives:'直播组', logFailed:'失败源', logError:'错误', confirmClearLogs:'确定清空全部聚合日志吗？',
+    jsExcluded:'已排除脚本源', searchable:'可搜索', truncated:'超出上限', pinned:'已置顶',
     headerLabel:'管理控制台', navConfigEditor:'配置编辑', navDashboard:'仪表盘',
     tabSources:'源', tabMacCMS:'MacCMS', tabLive:'直播', tabOptimize:'聚合优化', tabSettings:'设置', tabAggLogs:'日志',
     optimizerSelectionTitle:'聚合后站点选择', optimizerSelectionDesc:'在验活和自动优化后的候选站点中勾选保留项，操作立即生效，并在后续聚合中持续应用。',
     optimizerBase:'验活站点', optimizerCandidates:'候选站点', optimizerOutput:'当前输出', optimizerSimilar:'相似组',
-    optimizerSearchPh:'搜索名称、Key 或 API', selectAll:'全选', deselectAll:'全不选', applySelection:'应用站点选择',
+    optimizerSearchPh:'搜索名称、标识或接口地址', selectAll:'全选', deselectAll:'全不选', applySelection:'应用站点选择',
     noOptimizerData:'暂无聚合站点，请先点击顶部“刷新”。', selectionSaved:'站点选择已应用',
     applySimilar:'按选择合并', similarMergeDesc:'每组单选一个保留站点，默认推荐测速最快者，也可手动指定；后续聚合会沿用该选择。',
     noSimilarGroups:'当前阈值下没有相似站点组。', recommended:'最快',
-    cloudDriveGroup:'按网盘类型归类', cloudDriveGroupDesc:'归类模式添加网盘类型前缀并集中排序，不会强行合并不兼容的站点 API。', noCloudGroups:'未识别到网盘类站点。',
+    cloudDriveGroup:'按网盘类型归类', cloudDriveGroupDesc:'归类模式添加网盘类型前缀并集中排序，不会强行合并不兼容的站点接口。', noCloudGroups:'未识别到网盘类站点。',
     purgeAllCache:'全部彻底删除', confirmClearCache:'确定彻底删除所选范围的缓存吗？', confirmPurgeCache:'确定彻底删除全部派生缓存吗？源地址、登录凭证和用户设置会保留。', cacheDeletedCount:'项缓存已删除',
     aggLogsTitle:'聚合日志', clearLogs:'清空',
     dedupConfigTitle:'相似站点提纯合并', similarDedupLabel:'启用相似站点自动提纯合并', dedupThreshold:'阈值',
@@ -1014,7 +1073,7 @@ const translations = {
     addMacCMS:'添加 MacCMS 源', macCMSSources:'MacCMS 源列表',
     addLiveSource:'添加直播源', liveSources:'直播源列表',
     nameOptional:'名称（可选）', configJsonUrl:'TVBox 配置 JSON 地址',
-    mcKeyPh:'Key（如 hongniuzy）', mcNamePh:'名称', mcApiPh:'MacCMS API 地址',
+    mcKeyPh:'站点标识（如 hongniuzy）', mcNamePh:'名称', mcApiPh:'MacCMS 接口地址',
     liveNamePh:'名称（如 iptv365）', liveUrlPh:'m3u/txt 地址',
     add:'添加', adding:'添加中...', batchImport:'批量导入',
     submitBatch:'提交批量',
@@ -1054,21 +1113,21 @@ const translations = {
     cloudDriveKeep:'保留原始顺序', cloudDriveExclude:'从输出中过滤',
     cacheTitle:'缓存管理',
     cacheScopeConfig:'配置、报告和代理映射', cacheScopeHealth:'健康与测速数据', cacheScopeLogs:'日志',
-    clearCache:'彻底删除所选', clearCacheHint:'真实删除缓存条目，包括 JAR/直播代理映射；源地址、登录凭证和用户设置会保留。',
+    clearCache:'彻底删除所选', clearCacheHint:'真实删除缓存条目，包括爬虫包和直播代理映射；源地址、登录凭证和用户设置会保留。',
     cacheCleared:'缓存已彻底删除',
     importMulti:'检测到多仓', importSingle:'检测到单仓',
     importAdded:'已添加', importDuplicates:'重复跳过', importParseFailed:'解析失败',
     nameTransform:'名称定制',
     contentPreferencesTitle:'内容净化与跑马灯', contentRemoveMarquee:'移除聚合来源接口的跑马灯', contentRemoveAds:'移除宣传、广告展示字段',
-    contentAdFilterNote:'保留 ads、adblock、m3u8ads 等广告过滤规则，不会降低去广告能力。', customMarqueeLabel:'自定义跑马灯（留空表示不设置）',
-    customMarqueePlaceholder:'写入 warningText，并覆盖所有来源跑马灯', customMarqueePriority:'自定义内容优先级最高，即使开启移除来源跑马灯也会保留。',
+    contentAdFilterNote:'保留原有广告过滤规则，不会降低去广告能力。', customMarqueeLabel:'自定义跑马灯（留空表示不设置）',
+    customMarqueePlaceholder:'填写后会作为页面警告文字，并覆盖所有来源跑马灯', customMarqueePriority:'自定义内容优先级最高，即使开启移除来源跑马灯也会保留。',
     saveApply:'保存并立即应用', contentSavedApplied:'已保存并应用到当前聚合接口', contentSavedNext:'已保存；当前尚无配置，将在下次聚合后生效', ntPrefix:'前缀', ntSuffix:'后缀',
     ntPromoReplace:'推广替换文字（留空则删除）', ntExtraPatterns:'额外清洗正则（每行一条）',
     ntPrefixPh:'如 【RioTV】', ntSuffixPh:'如  · 精选',
     ntPromoReplacePh:'如 精选推荐', ntExtraPatternsPh:'如 sponsor[：:]\\\\S+',
     cronInterval:'聚合频率',
     speedTestToggle:'站点测速', speedTestLabel:'启用站点测速与不可达剔除', speedTestDesc:'关闭后保留所有站点，不进行可达性检测',
-    edgeProxies:'边缘函数代理', edgeProxiesDesc:'配置边缘函数 URL，用于本地 Docker 模式的请求代理回退和图片 CDN 加速',
+    edgeProxies:'边缘函数代理', edgeProxiesDesc:'配置边缘函数地址，用于本地 Docker 模式的请求代理回退和图片加速',
     refreshing:'刷新中...', loading:'加载中...',
     cronEvery1h:'每 1 小时', cronEvery3h:'每 3 小时', cronEvery6h:'每 6 小时',
     cronEvery12h:'每 12 小时', cronEveryDay:'每天一次',
@@ -1079,24 +1138,24 @@ const translations = {
     maxSearchable:'可搜索源上限', searchQuotaDesc:'限制可搜索源数量，减少 TVBox 搜索崩溃。0 = 不限制。置顶源在搜索页签管理。',
     tabSearchQuota:'搜索',
     sqSelected:'活跃搜索源', sqNoData:'执行聚合后查看结果',
-    sqKey:'Key', sqName:'名称', sqSource:'来源', sqReason:'原因', sqAction:'操作',
+    sqKey:'标识', sqName:'名称', sqSource:'来源', sqReason:'原因', sqAction:'操作',
     sqPin:'置顶', sqUnpin:'取消置顶',
     sqPinned:'置顶源', sqPinnedDesc:'上下移动排序，排在前面的源在 TVBox 搜索时优先执行', sqOtherSources:'其他源',
-    sqHttp:'HTTP', sqMainJar:'主 JAR', sqIndepJar:'独立 JAR',
-    channelProbeTitle:'频道级测速（仅 Node/Docker）',
+    sqHttp:'网页接口', sqMainJar:'主爬虫包', sqIndepJar:'独立爬虫包',
+    channelProbeTitle:'频道级测速（仅本地服务或 Docker）',
     channelProbeEnable:'启用定时频道测速（每 12 小时）',
     channelProbeTrigger:'立即执行',
     channelProbeIdle:'空闲', channelProbeRunning:'运行中', channelProbeDone:'已完成', channelProbeError:'失败',
     channelProbeState:'状态', channelProbeProgress:'进度', channelProbeCoverage:'覆盖率',
     channelProbeChannels:'频道数', channelProbeDuration:'耗时', channelProbeFinished:'完成时间',
     channelProbeStarted:'测速已启动', channelProbeDisabledFirst:'请先启用测速', channelProbeAlreadyRunning:'已在运行',
-    channelProbeCfOnly:'仅 Node/Docker 支持频道级测速',
-    liveToggleTitle:'直播功能', liveToggleLabel:'禁用直播聚合（跳过直播合并，输出空 lives）',
+    channelProbeCfOnly:'仅本地服务或 Docker 支持频道级测速',
+    liveToggleTitle:'直播功能', liveToggleLabel:'禁用直播聚合（跳过直播合并，输出空直播列表）',
     smartBaseUrlTitle:'智能地址响应', smartBaseUrlLabel:'根据客户端访问地址自动生成资源链接（仅局域网，设置 DMZ=0 允许公网）',
     siteProbeTitle:'站点验活与自动清理', probeDepthLabel:'验活深度：',
-    probeDeep:'深度（验证内容有效性）', probeShallow:'浅层（仅 HTTP 可达）',
+    probeDeep:'深度（验证内容有效性）', probeShallow:'浅层（仅检查能否连接）',
     autoCleanLabel:'连续失败 5 次自动屏蔽（每次最多 5 个）',
-    siteProbeDesc:'深度模式验证 CMS 分类、远程 API/规则及共享 JAR 依赖；失败站点会被过滤，连续失败 3 次会标记 [⚠]。',
+    siteProbeDesc:'深度模式验证内容分类、远程接口和规则及共享爬虫依赖；失败站点会被过滤，连续失败 3 次会标记 [⚠]。',
     footer:'TVBox 源聚合器 &middot; 管理控制台',
   }
 };
@@ -1171,7 +1230,7 @@ async function loadStatus() {
         hour:'2-digit', minute:'2-digit', second:'2-digit',
         hour12: false
       });
-      $('aggStatus').textContent = t('lastUpdate') + fmt + ' | ' + d.sites + ' sites, ' + d.parses + ' parses, ' + d.lives + ' lives' + (d.liveSourceCount ? ', ' + d.liveSourceCount + ' live sources' : '');
+      $('aggStatus').textContent = t('lastUpdate') + fmt + ' | ' + d.sites + ' ' + t('logSites') + ', ' + d.parses + ' ' + t('logParses') + ', ' + d.lives + ' ' + t('logLives') + (d.liveSourceCount ? ', ' + d.liveSourceCount + ' ' + t('tabLive') : '');
       $('aggStatus').className = 'status-text';
     } else {
       $('aggStatus').textContent = t('neverUpdated');
@@ -1208,7 +1267,7 @@ async function loadSources() {
       return \`<div class="source-item">
         <span class="source-health-dot \${level}" data-tooltip="\${esc(tip)}"></span>
         <div class="source-info">
-          <div class="source-name">\${esc(s.name || 'Unnamed')}\${s.configKey ? ' 🔑' : ''}</div>
+          <div class="source-name">\${esc(s.name || t('unnamed'))}\${s.configKey ? ' 🔑' : ''}</div>
           <div class="source-url">\${esc(s.url)}</div>
         </div>
         <div class="source-actions">
@@ -1359,14 +1418,17 @@ async function loadFilterSummary() {
 // --- Aggregation site optimizer ---
 let optimizerData = null;
 let optimizerSelected = new Set();
+let optimizerOrderKeys = [];
+let optimizerDragIndex = null;
 
 async function loadSiteOptimizer() {
   try {
     const res = await auth.authFetch('/admin/site-optimizer');
-    if (!res.ok) throw new Error('load failed');
+    if (!res.ok) throw new Error(t('loadFailed'));
     const d = await res.json();
     optimizerData = d;
     optimizerSelected = new Set((d.candidates || []).filter(site => site.selected !== false).map(site => site.key));
+    optimizerOrderKeys = (d.candidates || []).filter(site => optimizerSelected.has(site.key)).map(site => site.key);
     $('similarDedupCheck').checked = !d.dedup || d.dedup.similarDedup !== false;
     const pct = Math.round(((d.dedup && d.dedup.similarDedupThreshold) || 0.85) * 100);
     $('dedupThreshold').value = pct;
@@ -1377,6 +1439,7 @@ async function loadSiteOptimizer() {
   } catch {
     optimizerData = null;
     optimizerSelected = new Set();
+    optimizerOrderKeys = [];
     renderOptimizer();
   }
 }
@@ -1392,6 +1455,7 @@ function renderOptimizer() {
   $('badgeOptimize').textContent = totals.output;
   $('siteSelectionApplyBtn').disabled = !available;
   renderSiteSelection();
+  renderSiteOrder();
   renderSimilarGroups();
   renderCloudGroups();
 }
@@ -1419,7 +1483,7 @@ function renderSiteSelection() {
       + '<input type="checkbox" data-index="' + index + '" onchange="toggleOptimizerSite(this)"' + (selected ? ' checked' : '') + '>'
       + '<div><div class="optimizer-site-name">' + esc(site.name || site.key) + '</div>'
       + '<div class="optimizer-site-api">' + esc(site.key) + ' · ' + esc(site.api || '') + '</div></div>'
-      + '<span class="optimizer-site-type">TYPE ' + esc(String(site.type ?? 0)) + '</span></div>';
+      + '<span class="optimizer-site-type">' + t('siteType') + ' ' + esc(String(site.type ?? 0)) + '</span></div>';
   }).join('');
   updateSiteSelectionCount();
 }
@@ -1429,8 +1493,11 @@ function toggleOptimizerSite(input) {
   if (!site) return;
   if (input.checked) optimizerSelected.add(site.key);
   else optimizerSelected.delete(site.key);
+  if (input.checked && !optimizerOrderKeys.includes(site.key)) optimizerOrderKeys.push(site.key);
+  if (!input.checked) optimizerOrderKeys = optimizerOrderKeys.filter(key => key !== site.key);
   input.closest('.optimizer-site-row').classList.toggle('excluded', !input.checked);
   updateSiteSelectionCount();
+  renderSiteOrder();
 }
 
 function updateSiteSelectionCount() {
@@ -1441,7 +1508,97 @@ function updateSiteSelectionCount() {
 function setAllOptimizerSites(selected) {
   if (!optimizerData || !optimizerData.available) return;
   optimizerSelected = new Set(selected ? optimizerData.candidates.map(site => site.key) : []);
+  optimizerOrderKeys = optimizerData.candidates.filter(site => optimizerSelected.has(site.key)).map(site => site.key);
   renderSiteSelection();
+  renderSiteOrder();
+}
+
+function renderSiteOrder() {
+  const list = $('siteOrderList');
+  const btn = $('siteOrderApplyBtn');
+  if (!list || !btn) return;
+  const available = !!(optimizerData && optimizerData.available);
+  const byKey = new Map((available ? optimizerData.candidates : []).map(site => [site.key, site]));
+  btn.disabled = !available || optimizerOrderKeys.length === 0;
+  if (!optimizerOrderKeys.length) {
+    list.innerHTML = '<div class="empty">' + t('noSelectedSites') + '</div>';
+    return;
+  }
+  list.innerHTML = optimizerOrderKeys.map((key, index) => {
+    const site = byKey.get(key);
+    if (!site) return '';
+    return '<div class="optimizer-order-row" draggable="true" data-index="' + index + '"'
+      + ' ondragstart="startSiteOrderDrag(event,' + index + ')" ondragover="overSiteOrder(event,this)"'
+      + ' ondrop="dropSiteOrder(event,' + index + ')" ondragend="endSiteOrderDrag()">'
+      + '<span class="optimizer-drag-handle" title="' + t('dragToOrder') + '">拖</span>'
+      + '<span class="optimizer-order-index">' + (index + 1) + '</span>'
+      + '<div><div class="optimizer-site-name">' + esc(site.name || site.key) + '</div>'
+      + '<div class="optimizer-site-api">' + esc(site.key) + '</div></div>'
+      + '<div class="optimizer-order-actions">'
+      + '<button class="btn btn-sm" onclick="moveSiteOrder(' + index + ',-1)" aria-label="' + t('moveUp') + '"' + (index === 0 ? ' disabled' : '') + '>↑</button>'
+      + '<button class="btn btn-sm" onclick="moveSiteOrder(' + index + ',1)" aria-label="' + t('moveDown') + '"' + (index === optimizerOrderKeys.length - 1 ? ' disabled' : '') + '>↓</button>'
+      + '</div></div>';
+  }).join('');
+}
+
+function moveSiteOrder(index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= optimizerOrderKeys.length) return;
+  [optimizerOrderKeys[index], optimizerOrderKeys[target]] = [optimizerOrderKeys[target], optimizerOrderKeys[index]];
+  renderSiteOrder();
+}
+
+function startSiteOrderDrag(event, index) {
+  optimizerDragIndex = index;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', String(index));
+  event.currentTarget.classList.add('dragging');
+}
+
+function overSiteOrder(event, row) {
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.optimizer-order-row.drag-over').forEach(el => el.classList.remove('drag-over'));
+  row.classList.add('drag-over');
+}
+
+function dropSiteOrder(event, targetIndex) {
+  event.preventDefault();
+  if (optimizerDragIndex === null || optimizerDragIndex === targetIndex) return;
+  const [moved] = optimizerOrderKeys.splice(optimizerDragIndex, 1);
+  optimizerOrderKeys.splice(targetIndex, 0, moved);
+  optimizerDragIndex = null;
+  renderSiteOrder();
+}
+
+function endSiteOrderDrag() {
+  optimizerDragIndex = null;
+  document.querySelectorAll('.optimizer-order-row').forEach(el => el.classList.remove('dragging', 'drag-over'));
+}
+
+async function applySiteOrder() {
+  if (!optimizerData || !optimizerData.available || !optimizerOrderKeys.length) return;
+  const btn = $('siteOrderApplyBtn');
+  const status = $('siteOrderStatus');
+  btn.disabled = true;
+  status.textContent = t('saving');
+  try {
+    const res = await auth.authFetch('/admin/site-optimizer/order', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderedKeys: optimizerOrderKeys }),
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || t('saveFailed'));
+    toast(t('orderSaved') + ' · ' + d.after);
+    status.textContent = '✓';
+    await loadSiteOptimizer();
+    loadStatus();
+    loadCacheInfo();
+  } catch (e) {
+    status.textContent = e.message || t('networkError');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function applySiteSelection() {
@@ -1681,13 +1838,13 @@ async function addMacCMS() {
     });
     const d = await res.json();
     if (res.ok) {
-      toast('Added ' + (d.added || 1) + ' MacCMS source(s)');
+      toast(t('maccmsAdded') + ' × ' + (d.added || 1));
       $('mcKey').value = '';
       $('mcName').value = '';
       $('mcApi').value = '';
       loadMacCMS();
     } else {
-      toast(d.error || 'Failed', 'error');
+      toast(d.error || t('operationFailed'), 'error');
     }
   } catch { toast(t('networkError'), 'error'); }
 
@@ -1702,8 +1859,8 @@ async function removeMC(key) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key })
     });
-    if (res.ok) { toast('Removed'); loadMacCMS(); }
-    else { const d = await res.json(); toast(d.error || 'Failed', 'error'); }
+    if (res.ok) { toast(t('removed')); loadMacCMS(); }
+    else { const d = await res.json(); toast(d.error || t('operationFailed'), 'error'); }
   } catch { toast(t('networkError'), 'error'); }
 }
 
@@ -1735,7 +1892,7 @@ async function batchImportMacCMS() {
     });
     const d = await res.json();
     if (res.ok) {
-      toast('Imported ' + (d.added || 0) + ' source(s)');
+      toast(t('sourcesImported') + ': ' + (d.added || 0));
       $('mcBatchInput').value = '';
       loadMacCMS();
     } else {
@@ -1760,9 +1917,9 @@ async function loadLives() {
 
     list.innerHTML = entries.map(s => \`
       <div class="source-item">
-        <span class="source-tag manual">LIVE</span>
+        <span class="source-tag manual">\${t('tabLive')}</span>
         <div class="source-info">
-          <div class="source-name">\${esc(s.name || 'Unnamed')}</div>
+          <div class="source-name">\${esc(s.name || t('unnamed'))}</div>
           <div class="source-url">\${esc(s.url)}</div>
         </div>
         <div class="source-actions">
@@ -1797,7 +1954,7 @@ async function addLive() {
       $('liveName').value = '';
       loadLives();
     } else {
-      toast(d.error || 'Failed to add', 'error');
+      toast(d.error || t('operationFailed'), 'error');
     }
   } catch {
     toast(t('networkError'), 'error');
@@ -1815,7 +1972,7 @@ async function removeLive(url) {
       body: JSON.stringify({ url })
     });
     if (res.ok) { toast(t('removed')); loadLives(); }
-    else { const d = await res.json(); toast(d.error || 'Failed', 'error'); }
+    else { const d = await res.json(); toast(d.error || t('operationFailed'), 'error'); }
   } catch { toast(t('networkError'), 'error'); }
 }
 
@@ -2275,7 +2432,7 @@ async function triggerChannelProbe() {
       toast(t('channelProbeStarted'));
       setTimeout(loadChannelProbe, 500);
     } else {
-      toast(d.error || 'Failed', 'error');
+      toast(d.error || t('operationFailed'), 'error');
     }
   } catch {
     toast(t('networkError'), 'error');
@@ -2369,7 +2526,7 @@ async function loadSearchQuotaReport() {
 
     // 显示 Search 页签
     $('tabSearchQuota').style.display = '';
-    $('sqSelectedInfo').textContent = d.totalSites + ' sites → ' + d.jsExcluded + ' JS excluded → ' + d.searchable + ' searchable' + (d.truncated > 0 ? ' (' + d.truncated + ' truncated)' : '') + (d.pinnedCount > 0 ? ', ' + d.pinnedCount + ' pinned' : '');
+    $('sqSelectedInfo').textContent = d.totalSites + ' ' + t('logSites') + ' → ' + d.jsExcluded + ' ' + t('jsExcluded') + ' → ' + d.searchable + ' ' + t('searchable') + (d.truncated > 0 ? ' (' + d.truncated + ' ' + t('truncated') + ')' : '') + (d.pinnedCount > 0 ? ', ' + d.pinnedCount + ' ' + t('pinned') : '');
     $('badgeSearchQuota').textContent = d.searchable;
 
     // 加载站点列表
@@ -2519,7 +2676,7 @@ function renderCloudCards() {
     const cred = cloudCredentials[p];
     const isLoggedIn = cred && cred.hasCredential;
     const statusClass = isLoggedIn ? (cred.status === 'expired' ? 'expired' : 'valid') : 'none';
-    const statusText = isLoggedIn ? (cred.status === 'expired' ? 'EXPIRED' : 'ACTIVE') : 'NOT SET';
+    const statusText = isLoggedIn ? t(cred.status === 'expired' ? 'cloudStatusExpired' : 'cloudStatusActive') : t('cloudStatusNotSet');
     const isQR = QR_PLATFORMS.includes(p);
     const timeStr = cred?.obtainedAt ? new Date(cred.obtainedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) : '';
 
@@ -2532,9 +2689,9 @@ function renderCloudCards() {
       '</div>' +
       (timeStr ? '<div class="cloud-card-time">' + timeStr + '</div>' : '') +
       '<div class="cloud-card-actions">' +
-        (isQR ? '<button class="btn btn-sm" onclick="startQRLogin(\\''+p+'\\')">Scan QR</button>' :
-                '<button class="btn btn-sm" onclick="showPasswordLogin(\\''+p+'\\')">Login</button>') +
-        (isLoggedIn ? '<button class="btn btn-sm btn-danger" onclick="logoutPlatform(\\''+p+'\\')">Logout</button>' : '') +
+        (isQR ? '<button class="btn btn-sm" onclick="startQRLogin(\\''+p+'\\')">' + t('scanQr') + '</button>' :
+                '<button class="btn btn-sm" onclick="showPasswordLogin(\\''+p+'\\')">' + t('login') + '</button>') +
+        (isLoggedIn ? '<button class="btn btn-sm btn-danger" onclick="logoutPlatform(\\''+p+'\\')">' + t('logout') + '</button>' : '') +
       '</div>';
     grid.appendChild(card);
   }
@@ -2555,11 +2712,11 @@ let qrPollTimer = null;
 async function startQRLogin(platform) {
   try {
     const res = await auth.authFetch('/admin/cloud-login/' + platform + '/qr', { method: 'POST' });
-    if (!res.ok) { const e = await res.json(); toast(e.error || 'QR failed', 'error'); return; }
+    if (!res.ok) { const e = await res.json(); toast(e.error || t('qrFailed'), 'error'); return; }
     const data = await res.json();
     showQRModal(platform, data.qrUrl, data.token);
   } catch (e) {
-    toast('QR generate failed: ' + e.message, 'error');
+    toast(t('qrGenerateFailed') + e.message, 'error');
   }
 }
 
@@ -2574,11 +2731,11 @@ function showQRModal(platform, qrUrl, token) {
 
   overlay.innerHTML =
     '<div class="qr-modal">' +
-    '<h3>' + (PLATFORM_NAMES[platform]||platform) + ' - Scan QR</h3>' +
-    '<img src="' + qrImgUrl + '" alt="QR Code" onerror="this.alt=\\'QR: '+qrUrl.substring(0,60)+'...\\'">' +
-    '<div class="qr-status" id="qrPollStatus">Waiting for scan...</div>' +
+    '<h3>' + (PLATFORM_NAMES[platform]||platform) + ' - ' + t('scanQr') + '</h3>' +
+    '<img src="' + qrImgUrl + '" alt="' + t('qrCodeAlt') + '" onerror="this.alt=\\'' + t('qrCodeAlt') + ': '+qrUrl.substring(0,60)+'...\\'">' +
+    '<div class="qr-status" id="qrPollStatus">' + t('qrWaiting') + '</div>' +
     '<div style="margin-top:14px;display:flex;gap:8px;justify-content:center">' +
-    '<button class="btn btn-sm" onclick="closeQRModal()">Cancel</button>' +
+    '<button class="btn btn-sm" onclick="closeQRModal()">' + t('cancel') + '</button>' +
     '</div></div>';
 
   document.body.appendChild(overlay);
@@ -2592,7 +2749,7 @@ function startQRPolling(platform, token) {
 
   qrPollTimer = setInterval(async () => {
     attempts++;
-    if (attempts > maxAttempts) { closeQRModal(); toast('QR expired', 'error'); return; }
+    if (attempts > maxAttempts) { closeQRModal(); toast(t('qrExpired'), 'error'); return; }
 
     try {
       const res = await auth.authFetch('/admin/cloud-login/' + platform + '/poll?token=' + encodeURIComponent(token));
@@ -2602,19 +2759,19 @@ function startQRPolling(platform, token) {
 
       if (data.status === 'confirmed') {
         statusEl.className = 'qr-status confirmed';
-        statusEl.textContent = 'Login successful!';
+        statusEl.textContent = t('loginSuccessful');
         clearInterval(qrPollTimer);
-        setTimeout(() => { closeQRModal(); loadCloudCredentials(); toast(PLATFORM_NAMES[platform] + ' logged in', 'success'); }, 1000);
+        setTimeout(() => { closeQRModal(); loadCloudCredentials(); toast(PLATFORM_NAMES[platform] + ' ' + t('loginSuccessful'), 'success'); }, 1000);
       } else if (data.status === 'scanned') {
         statusEl.className = 'qr-status scanned';
-        statusEl.textContent = 'Scanned, waiting for confirmation...';
+        statusEl.textContent = t('qrScanned');
       } else if (data.status === 'expired') {
         statusEl.className = 'qr-status expired';
-        statusEl.textContent = 'QR expired. Close and try again.';
+        statusEl.textContent = t('qrExpiredRetry');
         clearInterval(qrPollTimer);
       } else if (data.status === 'error') {
         statusEl.className = 'qr-status expired';
-        statusEl.textContent = data.message || 'Error';
+        statusEl.textContent = data.message || t('operationFailed');
         clearInterval(qrPollTimer);
       }
     } catch {}
@@ -2628,9 +2785,9 @@ function closeQRModal() {
 }
 
 async function showPasswordLogin(platform) {
-  const username = prompt(PLATFORM_NAMES[platform] + ' - Username/Email:');
+  const username = prompt(PLATFORM_NAMES[platform] + ' - ' + t('usernameEmail') + ':');
   if (!username) return;
-  const password = prompt(PLATFORM_NAMES[platform] + ' - Password:');
+  const password = prompt(PLATFORM_NAMES[platform] + ' - ' + t('password') + ':');
   if (!password) return;
 
   try {
@@ -2641,22 +2798,22 @@ async function showPasswordLogin(platform) {
     });
     const data = await res.json();
     if (data.success) {
-      toast(PLATFORM_NAMES[platform] + ' saved', 'success');
+      toast(PLATFORM_NAMES[platform] + ' ' + t('platformSaved'), 'success');
       loadCloudCredentials();
     } else {
-      toast(data.message || 'Login failed', 'error');
+      toast(data.message || t('loginFailed'), 'error');
     }
   } catch (e) {
-    toast('Error: ' + e.message, 'error');
+    toast(t('errorPrefix') + e.message, 'error');
   }
 }
 
 async function logoutPlatform(platform) {
-  if (!confirm('Logout ' + (PLATFORM_NAMES[platform]||platform) + '?')) return;
+  if (!confirm(t('confirmLogout') + (PLATFORM_NAMES[platform]||platform) + '?')) return;
   try {
     const res = await auth.authFetch('/admin/cloud-credentials/' + platform, { method: 'DELETE' });
     if (res.ok) {
-      toast('Logged out', 'success');
+      toast(t('loggedOut'), 'success');
       loadCloudCredentials();
     }
   } catch {}
@@ -2665,7 +2822,7 @@ async function logoutPlatform(platform) {
 async function manualPasteCredential() {
   const platform = $('manualPlatform').value;
   const rawValue = $('manualCredValue').value.trim();
-  if (!rawValue) { toast('Please enter credential value', 'error'); return; }
+  if (!rawValue) { toast(t('credentialRequired'), 'error'); return; }
 
   // 智能解析：尝试 JSON，否则按 cookie string 处理
   let credential;
@@ -2690,14 +2847,14 @@ async function manualPasteCredential() {
     });
     if (res.ok) {
       $('manualCredValue').value = '';
-      toast(PLATFORM_NAMES[platform] + ' saved', 'success');
+      toast(PLATFORM_NAMES[platform] + ' ' + t('platformSaved'), 'success');
       loadCloudCredentials();
     } else {
       const e = await res.json();
-      toast(e.error || 'Save failed', 'error');
+      toast(e.error || t('saveFailed'), 'error');
     }
   } catch (e) {
-    toast('Error: ' + e.message, 'error');
+    toast(t('errorPrefix') + e.message, 'error');
   }
 }
 
@@ -2708,11 +2865,11 @@ async function loadRiskReport() {
 
   try {
     const res = await auth.authFetch('/admin/credential-risk-report');
-    if (!res.ok) { const e = await res.json(); toast(e.error || 'Failed', 'error'); return; }
+    if (!res.ok) { const e = await res.json(); toast(e.error || t('operationFailed'), 'error'); return; }
     const data = await res.json();
 
-    summary.textContent = 'Safe: ' + data.summary.safe + ' | Low: ' + data.summary.low +
-      ' | High: ' + data.summary.high + ' | Unaudited: ' + data.summary.unaudited;
+    summary.textContent = t('riskLevelSafe') + ': ' + data.summary.safe + ' | ' + t('riskLevelLow') + ': ' + data.summary.low +
+      ' | ' + t('riskLevelHigh') + ': ' + data.summary.high + ' | ' + t('riskLevelUnaudited') + ': ' + data.summary.unaudited;
 
     const tbody = $('riskReportBody');
     tbody.innerHTML = '';
@@ -2731,26 +2888,26 @@ async function loadRiskReport() {
       tr.innerHTML =
         '<td style="font-size:0.75rem">' + a.siteKey + '</td>' +
         '<td style="font-family:var(--mono);font-size:0.7rem">' + a.api + '</td>' +
-        '<td><span class="risk-badge ' + a.riskLevel + '">' + a.riskLevel.toUpperCase() + '</span></td>' +
+        '<td><span class="risk-badge ' + a.riskLevel + '">' + t('riskLevel' + a.riskLevel.charAt(0).toUpperCase() + a.riskLevel.slice(1)) + '</span></td>' +
         '<td style="font-size:0.7rem">' + (a.neededPlatforms||[]).join(', ') + '</td>' +
         '<td style="font-size:0.7rem;color:' + (a.thirdPartyDomains.length ? 'var(--red)' : 'var(--text-dim)') + '">' +
           (a.thirdPartyDomains.join(', ') || '-') + '</td>' +
         '<td>' +
-          (needsAction && !isAllowed ? '<button class="btn btn-sm" onclick="allowHighRisk(\\''+a.siteKey+'\\')">Allow</button>' : '') +
-          (isAllowed ? '<button class="btn btn-sm btn-danger" onclick="revokeHighRisk(\\''+a.siteKey+'\\')">Revoke</button>' : '') +
-          (isDenied ? '<span style="color:var(--red);font-size:0.7rem">DENIED</span>' : '') +
+          (needsAction && !isAllowed ? '<button class="btn btn-sm" onclick="allowHighRisk(\\''+a.siteKey+'\\')">' + t('riskAllow') + '</button>' : '') +
+          (isAllowed ? '<button class="btn btn-sm btn-danger" onclick="revokeHighRisk(\\''+a.siteKey+'\\')">' + t('riskRevoke') + '</button>' : '') +
+          (isDenied ? '<span style="color:var(--red);font-size:0.7rem">' + t('riskDenied') + '</span>' : '') +
         '</td>';
       tbody.appendChild(tr);
     }
 
     container.style.display = 'block';
   } catch (e) {
-    toast('Load failed: ' + e.message, 'error');
+    toast(t('loadFailed') + ': ' + e.message, 'error');
   }
 }
 
 async function allowHighRisk(siteKey) {
-  if (!confirm('Allow credential injection for "' + siteKey + '"? Your cookies may be sent to third-party servers.')) return;
+  if (!confirm(t('confirmAllowHighRisk') + siteKey)) return;
   try {
     const res = await auth.authFetch('/admin/credential-policy');
     const policy = await res.json();
@@ -2762,9 +2919,9 @@ async function allowHighRisk(siteKey) {
       body: JSON.stringify(policy),
     });
     loadRiskReport();
-    toast('Allowed: ' + siteKey, 'success');
+    toast(t('riskAllowed') + ': ' + siteKey, 'success');
   } catch (e) {
-    toast('Error: ' + e.message, 'error');
+    toast(t('errorPrefix') + e.message, 'error');
   }
 }
 
@@ -2779,9 +2936,9 @@ async function revokeHighRisk(siteKey) {
       body: JSON.stringify(policy),
     });
     loadRiskReport();
-    toast('Revoked: ' + siteKey, 'success');
+    toast(t('riskRevoked') + ': ' + siteKey, 'success');
   } catch (e) {
-    toast('Error: ' + e.message, 'error');
+    toast(t('errorPrefix') + e.message, 'error');
   }
 }
 
@@ -2804,13 +2961,13 @@ async function loadGroupOrder() {
 }
 function renderGroupRules() {
   const container = $('groupOrderRules');
-  if (groupRules.length === 0) { container.innerHTML = '<div style="color:var(--text-dim);font-size:0.85rem">No rules yet</div>'; return; }
+  if (groupRules.length === 0) { container.innerHTML = '<div style="color:var(--text-dim);font-size:0.85rem">' + t('noGroupRules') + '</div>'; return; }
   let html = '';
   groupRules.forEach((rule, i) => {
     html += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;padding:6px 8px;background:var(--surface-2);border-radius:4px">';
     html += '<span style="font-family:var(--mono);font-size:0.8rem;min-width:20px;color:var(--text-dim)">#' + (i+1) + '</span>';
-    html += '<input type="text" value="' + esc(rule.name) + '" onchange="updateGroupRule(' + i + ',\\'name\\',this.value)" class="nt-input" style="width:80px" placeholder="Name">';
-    html += '<input type="text" value="' + esc(rule.keywords.join(',')) + '" onchange="updateGroupRule(' + i + ',\\'keywords\\',this.value)" class="nt-input" style="flex:1" placeholder="Keywords (comma-separated)">';
+    html += '<input type="text" value="' + esc(rule.name) + '" onchange="updateGroupRule(' + i + ',\\'name\\',this.value)" class="nt-input" style="width:80px" placeholder="' + t('groupNamePh') + '">';
+    html += '<input type="text" value="' + esc(rule.keywords.join(',')) + '" onchange="updateGroupRule(' + i + ',\\'keywords\\',this.value)" class="nt-input" style="flex:1" placeholder="' + t('groupKeywordsPh') + '">';
     if (i > 0) html += '<button class="btn btn-sm" onclick="moveGroupRule(' + i + ',-1)">▲</button>';
     if (i < groupRules.length - 1) html += '<button class="btn btn-sm" onclick="moveGroupRule(' + i + ',1)">▼</button>';
     html += '<button class="btn btn-sm" style="color:var(--red)" onclick="removeGroupRule(' + i + ')">✕</button>';
@@ -2893,7 +3050,7 @@ async function loadAggLogs() {
     const data = await res.json();
     const logs = data.logs || [];
     if (logs.length === 0) {
-      $('aggLogsList').innerHTML = '<div style="color:var(--text-dim)">No aggregation logs yet.</div>';
+      $('aggLogsList').innerHTML = '<div style="color:var(--text-dim)">' + t('noAggLogs') + '</div>';
       return;
     }
     let html = '';
@@ -2907,8 +3064,8 @@ async function loadAggLogs() {
       html += '<span style="font-family:var(--mono);font-size:0.8rem;color:var(--text-dim)">' + dur + '</span>';
       html += '</div>';
       html += '<div style="font-size:0.8rem;color:var(--text-dim);margin-top:4px">';
-      html += 'Sources: ' + log.okSources + '/' + log.totalSources + ' OK';
-      html += ' &middot; Sites: ' + log.finalSiteCount + ' &middot; Parses: ' + log.finalParseCount + ' &middot; Lives: ' + log.finalLiveCount;
+      html += t('logSources') + ': ' + log.okSources + '/' + log.totalSources;
+      html += ' &middot; ' + t('logSites') + ': ' + log.finalSiteCount + ' &middot; ' + t('logParses') + ': ' + log.finalParseCount + ' &middot; ' + t('logLives') + ': ' + log.finalLiveCount;
       html += '</div>';
       if (log.addedSites && log.addedSites.length > 0) {
         html += '<div style="font-size:0.8rem;color:var(--green);margin-top:2px">+ ' + log.addedSites.map(s => s.name || s.key).join(', ') + '</div>';
@@ -2917,10 +3074,10 @@ async function loadAggLogs() {
         html += '<div style="font-size:0.8rem;color:var(--red);margin-top:2px">- ' + log.removedSites.map(s => s.name || s.key).join(', ') + '</div>';
       }
       if (log.failedSources && log.failedSources.length > 0) {
-        html += '<div style="font-size:0.75rem;color:var(--amber);margin-top:2px">Failed: ' + log.failedSources.map(s => s.name).join(', ') + '</div>';
+        html += '<div style="font-size:0.75rem;color:var(--amber);margin-top:2px">' + t('logFailed') + ': ' + log.failedSources.map(s => s.name).join(', ') + '</div>';
       }
       if (log.errorMessage) {
-        html += '<div style="font-size:0.75rem;color:var(--red);margin-top:2px">Error: ' + esc(log.errorMessage) + '</div>';
+        html += '<div style="font-size:0.75rem;color:var(--red);margin-top:2px">' + t('logError') + ': ' + esc(log.errorMessage) + '</div>';
       }
       html += '</div>';
     });
@@ -2928,7 +3085,7 @@ async function loadAggLogs() {
   } catch {}
 }
 async function clearAggLogs() {
-  if (!confirm('Clear all aggregation logs?')) return;
+  if (!confirm(t('confirmClearLogs'))) return;
   await auth.authFetch('/admin/agg-logs', { method: 'DELETE' });
   loadAggLogs();
 }

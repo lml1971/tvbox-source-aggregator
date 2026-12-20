@@ -33,8 +33,9 @@ function applyLang(translations, lang) {
     if (v) el.textContent = v;
   });
   const toggle = $('langToggle');
-  if (toggle) toggle.textContent = lang === 'zh' ? 'EN' : '中文';
+  if (toggle) toggle.textContent = lang === 'zh' ? '英文' : '中文';
   document.body.style.opacity = '1';
+  if (typeof initThemeDropdown === 'function') initThemeDropdown();
 }
 
 function toast(msg, type) {
@@ -109,17 +110,21 @@ function toggleCollapsible(toggleEl) {
 }
 
 function getTheme() {
-  return localStorage.getItem('theme') || 'dark';
+  return localStorage.getItem('theme') || 'light';
 }
 
 var THEMES = [
-  { id: 'dark',    icon: '\\u2600\\uFE0F',  label: 'Dark',    dot: '#0a0e14' },
-  { id: 'light',   icon: '\\uD83C\\uDF19',  label: 'Light',   dot: '#f4f6f9' },
-  { id: 'sunset',  icon: '\\uD83C\\uDF05',  label: 'Sunset',  dot: '#1a1208' },
-  { id: 'cyber',   icon: '\\u26A1',         label: 'Cyber',   dot: '#08000f' },
-  { id: 'eyecare', icon: '\\uD83C\\uDF3F',  label: 'EyeCare', dot: '#0d1a0d' },
-  { id: 'violet',  icon: '\\uD83D\\uDC8E',  label: 'Violet',  dot: '#140a20' }
+  { id: 'dark',    icon: '\\uD83C\\uDF19',  label: 'Dark',    labelZh: '深色', dot: '#0a0e14' },
+  { id: 'light',   icon: '\\u2600\\uFE0F',  label: 'Light',   labelZh: '明亮', dot: '#f8fafc' },
+  { id: 'sunset',  icon: '\\uD83C\\uDF05',  label: 'Sunset',  labelZh: '暖色', dot: '#1a1208' },
+  { id: 'cyber',   icon: '\\u26A1',         label: 'Cyber',   labelZh: '科技', dot: '#08000f' },
+  { id: 'eyecare', icon: '\\uD83C\\uDF3F',  label: 'EyeCare', labelZh: '护眼', dot: '#0d1a0d' },
+  { id: 'violet',  icon: '\\uD83D\\uDC8E',  label: 'Violet',  labelZh: '紫色', dot: '#140a20' }
 ];
+
+function themeLabel(theme) {
+  return getLang() === 'zh' ? theme.labelZh : theme.label;
+}
 
 function findTheme(id) {
   for (var i = 0; i < THEMES.length; i++) { if (THEMES[i].id === id) return THEMES[i]; }
@@ -168,7 +173,7 @@ function initThemeDropdown() {
     var active = t.id === cur.id ? ' active' : '';
     html += '<div class="theme-dropdown-item' + active + '" data-theme="' + t.id + '" onclick="selectTheme(\\'' + t.id + '\\')">';
     html += '<span class="theme-dot" style="background:' + t.dot + '"></span>';
-    html += '<span>' + t.icon + ' ' + t.label + '</span>';
+    html += '<span>' + t.icon + ' ' + themeLabel(t) + '</span>';
     html += '</div>';
   }
   html += '</div></div>';

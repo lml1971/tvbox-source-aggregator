@@ -6,7 +6,7 @@ export const dashboardHtml = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TVBox Source Aggregator</title>
+<title data-i18n="pageTitle">TVBox Source Aggregator</title>
 <style>
 ${sharedStyles}
 
@@ -317,7 +317,7 @@ ${sharedStyles}
 
 .footer{margin-top:48px;padding-top:24px}
 </style>
-<script>(function(){var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t)})()</script>
+<script>(function(){var t=localStorage.getItem('theme')||'light';document.documentElement.setAttribute('data-theme',t)})()</script>
 </head>
 <body style="opacity:0">
 
@@ -330,7 +330,7 @@ ${sharedStyles}
         <button class="lang-toggle" id="langToggle" onclick="doToggleLang()">中文</button>
       </div>
     </div>
-    <h1 class="header-title">TVBox <span>Aggregator</span></h1>
+    <h1 class="header-title" data-i18n="headerTitle">TVBox <span>Aggregator</span></h1>
     <div class="status-bar">
       <div class="status-indicator">
         <span class="status-dot" id="statusDot"></span>
@@ -340,7 +340,7 @@ ${sharedStyles}
     <nav class="header-nav">
       <a href="/admin" data-i18n="navAdmin">Admin</a>
       <a href="/admin/config-editor" data-i18n="navConfigEditor">Config Editor</a>
-      <a href="/builder">Builder</a>
+      <a href="/builder" data-i18n="navBuilder">Builder</a>
     </nav>
   </header>
 
@@ -380,7 +380,7 @@ ${sharedStyles}
   <div class="update-section">
     <div class="update-info">
       <div class="update-label" data-i18n="lastAggregation">Last Aggregation</div>
-      <div class="update-time" id="updateTime"><span class="skeleton">&nbsp;Loading...&nbsp;</span></div>
+      <div class="update-time" id="updateTime"><span class="skeleton" data-i18n="loading">&nbsp;Loading...&nbsp;</span></div>
     </div>
   </div>
 
@@ -388,9 +388,9 @@ ${sharedStyles}
     <div class="health-summary">
       <div class="health-label" data-i18n="sourceHealth">Source Health</div>
       <div class="health-counts">
-        <span class="health-count ok"><span class="health-dot ok"></span> <span id="healthOk">-</span> OK</span>
-        <span class="health-count warn"><span class="health-dot warn"></span> <span id="healthWarn">-</span> WARN</span>
-        <span class="health-count error"><span class="health-dot error"></span> <span id="healthError">-</span> ERR</span>
+        <span class="health-count ok"><span class="health-dot ok"></span> <span id="healthOk">-</span> <span data-i18n="healthOkLabel">OK</span></span>
+        <span class="health-count warn"><span class="health-dot warn"></span> <span id="healthWarn">-</span> <span data-i18n="healthWarnLabel">WARN</span></span>
+        <span class="health-count error"><span class="health-dot error"></span> <span id="healthError">-</span> <span data-i18n="healthErrorLabel">ERR</span></span>
       </div>
     </div>
     <div class="collapsible-toggle" id="healthToggle" onclick="toggleCollapsible(this)" data-i18n="healthDetails">Details</div>
@@ -401,14 +401,14 @@ ${sharedStyles}
             <tr>
               <th></th>
               <th data-i18n="healthName">Name</th>
-              <th>URL</th>
+              <th data-i18n="healthUrl">URL</th>
               <th data-i18n="healthStatus">Status</th>
               <th data-i18n="healthFails">Fails</th>
               <th data-i18n="healthLastOk">Last OK</th>
             </tr>
           </thead>
           <tbody id="healthTableBody">
-            <tr><td colspan="6" class="empty">Loading...</td></tr>
+            <tr><td colspan="6" class="empty" data-i18n="loading">Loading...</td></tr>
           </tbody>
         </table>
       </div>
@@ -436,7 +436,7 @@ ${sharedStyles}
             </tr>
           </thead>
           <tbody id="sqTableBody">
-            <tr><td colspan="4" class="empty">Loading...</td></tr>
+            <tr><td colspan="4" class="empty" data-i18n="loading">Loading...</td></tr>
           </tbody>
         </table>
       </div>
@@ -468,36 +468,46 @@ ${sharedUi}
 
 const translations = {
   en: {
-    headerLabel:'System Monitor', connecting:'Connecting...', sites:'Sites', lives:'Lives',
+    pageTitle:'TVBox Source Aggregator', headerTitle:'TVBox <span>Aggregator</span>',
+    headerLabel:'System Monitor', connecting:'Connecting...', loading:'Loading...', sites:'Sites', lives:'Lives',
     parses:'Parses', sources:'Sources', lastAggregation:'Last Aggregation',
     configUrlLabel:'TVBox Config URL', liveConfigUrlLabel:'Live-Only Config URL',
-    copy:'Copy', copied:'Copied!', copyFailed:'Failed', neverRefresh:'Never',
+    copy:'Copy', copied:'Copied!', copyFailed:'Failed', neverRefresh:'Never', online:'Online', error:'Error', unnamed:'Unnamed',
     fetchError:'Failed to fetch status', noData:'No data',
-    sourceHealth:'Source Health', healthDetails:'Details', healthName:'Name',
+    sourceHealth:'Source Health', healthDetails:'Details', healthName:'Name', healthUrl:'URL',
+    healthOkLabel:'OK', healthWarnLabel:'Warning', healthErrorLabel:'Error',
     healthStatus:'Status', healthFails:'Fails', healthLastOk:'Last OK',
     healthNoData:'No health data yet', healthNever:'--',
     searchQuota:'Search Quota', sqActive:'active', sqExcluded:'excluded',
     sqName:'Name', sqSource:'Source', sqReason:'Reason',
     sqPinned:'pinned', sqHttp:'http', sqMainJar:'main jar', sqIndepJar:'indep jar',
+    sqTotal:'Total', sqJsExcluded:'Script sources excluded', sqTruncated:'Over limit', sqSearchable:'Searchable',
+    healthStatusOk:'OK', healthStatusHttpError:'HTTP error', healthStatusDecodeError:'Decode error',
+    healthStatusParseError:'Parse error', healthStatusTimeout:'Timeout', healthStatusNetworkError:'Network error', healthUnknown:'Unknown',
     warnDockerNoBaseUrl:'Docker environment detected without BASE_URL configured. JAR proxy addresses may be unreachable from TVBox clients.<br>Set <b>BASE_URL=http://HOST_IP:PORT</b> in docker-compose.yml',
     footer:'TVBox Source Aggregator &middot; Cron 05:00 UTC Daily',
-    navAdmin:'Admin', navConfigEditor:'Config Editor',
+    navAdmin:'Admin', navConfigEditor:'Config Editor', navBuilder:'Builder',
   },
   zh: {
-    headerLabel:'系统监控', connecting:'连接中...', sites:'站点', lives:'直播',
+    pageTitle:'TVBox 源聚合器状态', headerTitle:'TVBox <span>源聚合器</span>',
+    headerLabel:'系统监控', connecting:'连接中...', loading:'加载中...', sites:'站点', lives:'直播',
     parses:'解析', sources:'源', lastAggregation:'上次聚合',
     configUrlLabel:'TVBox 配置地址', liveConfigUrlLabel:'直播配置地址',
-    copy:'复制', copied:'已复制!', copyFailed:'失败', neverRefresh:'从未更新',
+    copy:'复制', copied:'已复制!', copyFailed:'失败', neverRefresh:'从未更新', online:'运行正常', error:'错误', unnamed:'未命名',
     fetchError:'获取状态失败', noData:'无数据',
-    sourceHealth:'源健康状态', healthDetails:'详情', healthName:'名称',
+    sourceHealth:'源健康状态', healthDetails:'详情', healthName:'名称', healthUrl:'地址',
+    healthOkLabel:'正常', healthWarnLabel:'警告', healthErrorLabel:'异常',
     healthStatus:'状态', healthFails:'失败', healthLastOk:'最后成功',
     healthNoData:'暂无健康数据', healthNever:'--',
     searchQuota:'搜索配额', sqActive:'活跃', sqExcluded:'排除',
     sqName:'名称', sqSource:'来源', sqReason:'原因',
-    sqPinned:'置顶', sqHttp:'HTTP', sqMainJar:'主 JAR', sqIndepJar:'独立 JAR',
-    warnDockerNoBaseUrl:'检测到 Docker 环境但未配置 BASE_URL，JAR 代理地址可能不可达。<br>请在 docker-compose.yml 中设置 <b>BASE_URL=http://宿主机IP:端口</b>',
-    footer:'TVBox 源聚合器 &middot; 每日 UTC 05:00 定时任务',
-    navAdmin:'管理', navConfigEditor:'配置编辑',
+    sqPinned:'置顶', sqHttp:'网页接口', sqMainJar:'主爬虫包', sqIndepJar:'独立爬虫包',
+    sqTotal:'站点总数', sqJsExcluded:'已排除脚本源', sqTruncated:'超出上限', sqSearchable:'可搜索',
+    healthStatusOk:'正常', healthStatusHttpError:'连接失败', healthStatusDecodeError:'解码失败',
+    healthStatusParseError:'解析失败', healthStatusTimeout:'连接超时', healthStatusNetworkError:'网络错误', healthUnknown:'未知状态',
+    warnDockerNoBaseUrl:'检测到 Docker 环境但未配置访问地址，爬虫代理地址可能不可达。<br>请在 docker-compose.yml 中设置 <b>BASE_URL=http://宿主机IP:端口</b>',
+    footer:'TVBox 源聚合器 &middot; 每日世界标准时间 05:00 定时任务',
+    navAdmin:'管理', navConfigEditor:'配置编辑', navBuilder:'配置构建器',
   }
 };
 
@@ -542,7 +552,7 @@ async function loadStatus() {
       time.className = 'update-time' + (diffH > 26 ? ' stale' : '');
 
       dot.className = 'status-dot';
-      txt.textContent = 'Online · ' + d.sites + ' ' + t('sites').toLowerCase();
+      txt.textContent = t('online') + ' · ' + d.sites + ' ' + t('sites');
     } else {
       time.textContent = t('neverRefresh');
       time.className = 'update-time never';
@@ -602,8 +612,8 @@ function fallbackCopy(text) {
 }
 
 const STATUS_LABELS = {
-  ok:'OK', http_error:'HTTP ERR', decode_error:'DECODE ERR',
-  parse_error:'PARSE ERR', timeout:'TIMEOUT', network_error:'NET ERR'
+  ok:'healthStatusOk', http_error:'healthStatusHttpError', decode_error:'healthStatusDecodeError',
+  parse_error:'healthStatusParseError', timeout:'healthStatusTimeout', network_error:'healthStatusNetworkError'
 };
 
 async function loadSearchQuotaSummary() {
@@ -621,11 +631,11 @@ async function loadSearchQuotaSummary() {
 
     const tbody = $('sqTableBody');
     let html = '';
-    html += '<tr><td>Total</td><td colspan="3">' + (d.totalSites || '-') + ' sites</td></tr>';
-    html += '<tr><td>JS excluded</td><td colspan="3">' + (d.jsExcluded || 0) + '</td></tr>';
-    html += '<tr><td>Pinned</td><td colspan="3">' + (d.pinnedCount || 0) + '</td></tr>';
-    if (d.truncated > 0) html += '<tr><td>Truncated</td><td colspan="3">' + d.truncated + '</td></tr>';
-    html += '<tr style="font-weight:600"><td>Searchable</td><td colspan="3">' + (d.searchable || 0) + '</td></tr>';
+    html += '<tr><td>' + t('sqTotal') + '</td><td colspan="3">' + (d.totalSites || '-') + ' ' + t('sites') + '</td></tr>';
+    html += '<tr><td>' + t('sqJsExcluded') + '</td><td colspan="3">' + (d.jsExcluded || 0) + '</td></tr>';
+    html += '<tr><td>' + t('sqPinned') + '</td><td colspan="3">' + (d.pinnedCount || 0) + '</td></tr>';
+    if (d.truncated > 0) html += '<tr><td>' + t('sqTruncated') + '</td><td colspan="3">' + d.truncated + '</td></tr>';
+    html += '<tr style="font-weight:600"><td>' + t('sqSearchable') + '</td><td colspan="3">' + (d.searchable || 0) + '</td></tr>';
     tbody.innerHTML = html;
   } catch {}
 }
@@ -673,7 +683,7 @@ function renderHealthTable(records) {
   $('healthTableBody').innerHTML = records.map(r => {
     const level = r.consecutiveFailures >= 5 ? 'error'
                : r.consecutiveFailures >= 3 ? 'warn' : 'ok';
-    const statusLabel = STATUS_LABELS[r.latestStatus] || r.latestStatus;
+    const statusLabel = STATUS_LABELS[r.latestStatus] ? t(STATUS_LABELS[r.latestStatus]) : (r.latestStatus || t('healthUnknown'));
 
     const lastOk = r.lastSuccessTime
       ? new Date(r.lastSuccessTime).toLocaleString('zh-CN', {
@@ -683,7 +693,7 @@ function renderHealthTable(records) {
 
     return '<tr class="row-' + level + '">' +
       '<td><span class="health-dot ' + level + '"></span></td>' +
-      '<td>' + esc(r.name || 'Unnamed') + '</td>' +
+      '<td>' + esc(r.name || t('unnamed')) + '</td>' +
       '<td class="url-cell" title="' + esc(r.url) + '">' + esc(r.url) + '</td>' +
       '<td class="status-' + level + '">' + statusLabel + '</td>' +
       '<td>' + r.consecutiveFailures + '</td>' +
