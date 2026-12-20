@@ -10,6 +10,7 @@ import {
   KV_MERGED_CONFIG,
   KV_SITE_OPTIMIZE_SNAPSHOT,
   KV_SITE_SELECTION,
+  KV_SITE_ORDER,
 } from './config';
 import { applyBlacklist, loadBlacklist } from './blacklist';
 import {
@@ -95,6 +96,40 @@ export async function saveSiteSelection(storage: Storage, excludedKeys: string[]
   await storage.put(KV_SITE_SELECTION, JSON.stringify([...new Set(excludedKeys)]));
 }
 
+export async function loadSiteOrder(storage: Storage): Promise<string[]> {
+  const raw = await storage.get(KV_SITE_ORDER);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? [...new Set(parsed.filter((key: unknown): key is string => typeof key === 'string' && !!key))]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSiteOrder(storage: Storage, orderedKeys: string[]): Promise<void> {
+  await storage.put(KV_SITE_ORDER, JSON.stringify([...new Set(orderedKeys)]));
+}
+
+/** 按持久化的 Key 顺序稳定排序，新出现的站点保留在末尾。 */
+export function orderSites(sites: TVBoxSite[], orderedKeys: string[]): TVBoxSite[] {
+  if (!orderedKeys.length) return sites;
+  const positions = new Map(orderedKeys.map((key, index) => [key, index]));
+  return sites
+    .map((site, index) => ({ site, index }))
+    .sort((a, b) => {
+      const aPos = positions.get(a.site.key);
+      const bPos = positions.get(b.site.key);
+      if (aPos !== undefined && bPos !== undefined) return aPos - bPos || a.index - b.index;
+      if (aPos !== undefined) return -1;
+      if (bPos !== undefined) return 1;
+      return a.index - b.index;
+    })
+    .map(item => item.site);
+}
+
 export async function saveSiteOptimizationSnapshot(
   storage: Storage,
   sites: TVBoxSite[],
@@ -140,6 +175,7 @@ export function optimizeSites(
   dedup: SimilarDedupConfig,
   cloudMode: CloudDriveMode,
   excludedKeys: string[],
+  siteOrder: string[] = [],
 ): SiteOptimizationResult {
   const speedMap = new Map<string, number | null>(Object.entries(snapshot.speeds || {}));
   const plan = planSimilarNameMerges(
@@ -153,10 +189,11 @@ export function optimizeSites(
   const cloudGroups = groupCloudDriveSites(deduplicated);
   const cloud = applyCloudDriveOrganization(deduplicated, cloudMode);
   const excluded = new Set(excludedKeys);
+  const candidates = orderSites(cloud.sites, siteOrder);
 
   return {
-    sites: cloud.sites.filter(site => !excluded.has(site.key)),
-    candidates: cloud.sites,
+    sites: candidates.filter(site => !excluded.has(site.key)),
+    candidates,
     similarGroups: plan.groups,
     cloudGroups,
     cloudSummary,
@@ -171,18 +208,20 @@ export async function resolveSiteOptimization(storage: Storage): Promise<{
   dedup: SimilarDedupConfig;
   cloudMode: CloudDriveMode;
   excludedKeys: string[];
+  siteOrder: string[];
 } | null> {
   const snapshot = await loadSiteOptimizationSnapshot(storage);
   if (!snapshot) return null;
-  const [dedup, cloudMode, excludedKeys, blacklist] = await Promise.all([
+  const [dedup, cloudMode, excludedKeys, siteOrder, blacklist] = await Promise.all([
     loadSimilarDedupConfig(storage),
     loadCloudDriveMode(storage),
     loadSiteSelection(storage),
+    loadSiteOrder(storage),
     loadBlacklist(storage),
   ]);
   const { config } = await applyBlacklist({ sites: snapshot.sites }, blacklist);
-  const result = optimizeSites({ ...snapshot, sites: config.sites || [] }, dedup, cloudMode, excludedKeys);
-  return { snapshot, result, dedup, cloudMode, excludedKeys };
+  const result = optimizeSites({ ...snapshot, sites: config.sites || [] }, dedup, cloudMode, excludedKeys, siteOrder);
+  return { snapshot, result, dedup, cloudMode, excludedKeys, siteOrder };
 }
 
 /** 按持久策略重算当前输出，供管理台操作后立即生效。 */
@@ -214,7 +253,7 @@ export async function applySiteOptimization(storage: Storage): Promise<{
   merged.sites = resolved.result.sites;
 
   const groupOrder = await loadGroupOrder(storage);
-  if (groupOrder.enabled) merged.sites = applyGroupOrder(merged.sites, groupOrder);
+  if (groupOrder.enabled && resolved.siteOrder.length === 0) merged.sites = applyGroupOrder(merged.sites, groupOrder);
   merged = await rewriteJarUrls(merged, BASE_URL_PLACEHOLDER, storage);
 
   await Promise.all([

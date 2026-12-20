@@ -13,7 +13,7 @@ import { parseSourceInput, parseSourceListText } from './core/source-url';
 import { previewSourceImport, importSelectedSources, type SourceImportEntry } from './core/source-import';
 import { applyContentPreferences, loadContentPreferences, normalizeContentPreferences } from './core/content-preferences';
 import { RECOMMENDED_SOURCES } from './core/recommended-sources';
-import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteSelection } from './core/site-optimizer';
+import { applySiteOptimization, loadSimilarDedupConfig, resolveSiteOptimization, saveSimilarDedupConfig, saveSiteOrder, saveSiteSelection } from './core/site-optimizer';
 import { decodeConfigResponse } from './core/decoder';
 import { validateMacCMS } from './core/maccms';
 import { lookupJarUrl, isMd5Key, base64ToUint8Array, rewriteJarUrls, KV_JAR_PREFIX } from './core/jar-proxy';
@@ -1887,6 +1887,7 @@ export function createApp(deps: AppDeps): Hono {
       fallback: !resolved.snapshot.updatedAt,
       dedup: resolved.dedup,
       cloudMode: resolved.cloudMode,
+      siteOrder: resolved.siteOrder,
       candidates: resolved.result.candidates.map(site => ({ ...site, selected: !excluded.has(site.key) })),
       similarGroups: resolved.result.similarGroups.map(group => ({
         id: group.id,
@@ -1928,6 +1929,23 @@ export function createApp(deps: AppDeps): Hono {
     await saveSiteSelection(storage, excludedKeys);
     const applied = await applySiteOptimization(storage);
     return c.json({ success: true, excludedKeys, ...applied });
+  });
+
+  app.put('/admin/site-optimizer/order', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) return c.json({ error: 'Unauthorized' }, 401);
+    if (deps.isSyncing?.()) return c.json({ error: 'Aggregation in progress, try later' }, 409);
+    let body: { orderedKeys?: unknown };
+    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    if (!Array.isArray(body.orderedKeys) || body.orderedKeys.length > 5000) {
+      return c.json({ error: 'orderedKeys must be an array with at most 5000 items' }, 400);
+    }
+    const resolved = await resolveSiteOptimization(storage);
+    if (!resolved) return c.json({ error: 'No aggregated sites yet' }, 404);
+    const candidateKeys = new Set(resolved.result.candidates.map(site => site.key));
+    const orderedKeys = [...new Set(body.orderedKeys.filter((key): key is string => typeof key === 'string' && candidateKeys.has(key)))];
+    await saveSiteOrder(storage, orderedKeys);
+    const applied = await applySiteOptimization(storage);
+    return c.json({ success: true, orderedKeys, ...applied });
   });
 
   // ─── 去重配置 ──────────────────────────────────────────

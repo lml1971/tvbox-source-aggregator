@@ -78,6 +78,7 @@ export const KV_GROUP_ORDER = 'group_order';
 export const KV_DEDUP_CONFIG = 'dedup_config';
 export const KV_SITE_OPTIMIZE_SNAPSHOT = 'site_optimize_snapshot';
 export const KV_SITE_SELECTION = 'site_selection';
+export const KV_SITE_ORDER = 'site_order';
 
 // 直播禁用开关
 export const KV_LIVE_DISABLED = 'live_disabled';

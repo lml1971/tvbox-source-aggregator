@@ -6,7 +6,7 @@ export const configEditorHtml = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TVBox Aggregator - Config Editor</title>
+<title data-i18n="pageTitle">TVBox Aggregator - Config Editor</title>
 <style>
 ${sharedStyles}
 
@@ -246,7 +246,7 @@ ${sharedStyles}
 
 .footer{margin-top:48px;padding-top:24px}
 </style>
-<script>(function(){var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t)})()</script>
+<script>(function(){var t=localStorage.getItem('theme')||'light';document.documentElement.setAttribute('data-theme',t)})()</script>
 </head>
 <body style="opacity:0">
 
@@ -271,10 +271,10 @@ ${sharedStyles}
         <button class="lang-toggle" id="langToggle" onclick="doToggleLang()">EN</button>
       </div>
     </div>
-    <h1 class="header-title">TVBox <span>Config</span></h1>
+    <h1 class="header-title" data-i18n="headerTitle">TVBox <span>Config</span></h1>
     <div class="header-nav">
       <a href="/admin" data-i18n="navAdmin">Admin</a>
-      <a href="/builder">Builder</a>
+      <a href="/builder" data-i18n="navBuilder">Builder</a>
       <a href="/status" data-i18n="navDashboard">Dashboard</a>
     </div>
   </header>
@@ -313,18 +313,18 @@ ${sharedStyles}
   <!-- Regex Rules panel -->
   <div class="tab-panel" id="panelRegex">
     <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <input type="text" id="regexPattern" class="search-bar-input" placeholder="Regex pattern (e.g. 测试|广告)" style="flex:1;min-width:180px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-family:var(--mono);font-size:0.85rem">
+      <input type="text" id="regexPattern" class="search-bar-input" data-i18n-placeholder="regexPatternPh" placeholder="Regex pattern (e.g. 测试|广告)" style="flex:1;min-width:180px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-family:var(--mono);font-size:0.85rem">
       <select id="regexField" style="padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:0.85rem">
-        <option value="name">name</option>
-        <option value="api">api</option>
-        <option value="key">key</option>
+        <option value="name" data-i18n-text="regexFieldName">name</option>
+        <option value="api" data-i18n-text="regexFieldApi">api</option>
+        <option value="key" data-i18n-text="regexFieldKey">key</option>
       </select>
-      <button class="btn" onclick="addRegexRule()" style="padding:8px 16px">Add</button>
-      <button class="btn secondary" onclick="testRegexRule()" style="padding:8px 16px">Test</button>
+      <button class="btn" onclick="addRegexRule()" style="padding:8px 16px" data-i18n="regexAdd">Add</button>
+      <button class="btn secondary" onclick="testRegexRule()" style="padding:8px 16px" data-i18n="regexTest">Test</button>
     </div>
     <div id="regexTestResult" style="font-size:0.85rem;margin-bottom:12px;color:var(--text-dim);display:none"></div>
     <div id="regexRulesList"></div>
-    <div class="loading-msg" id="loadingRegex" style="display:none">No regex rules configured</div>
+    <div class="loading-msg" id="loadingRegex" style="display:none" data-i18n="regexNoRules">No regex rules configured</div>
   </div>
 
   <div class="footer">
@@ -344,14 +344,15 @@ ${sharedUi}
 // --- i18n ---
 const _translations = {
   en: {
+    pageTitle:'TVBox Aggregator - Config Editor',
     loginTitle:'Config Editor', loginSubtitle:'Enter admin token',
     invalidToken:'Invalid token', tokenPh:'Admin Token', login:'Login',
     networkError:'Network error',
-    headerLabel:'Config Editor', navAdmin:'Admin', navConfigEditor:'Config Editor', navDashboard:'Dashboard',
+    headerLabel:'Config Editor', headerTitle:'TVBox <span>Config</span>', navAdmin:'Admin', navConfigEditor:'Config Editor', navBuilder:'Builder', navDashboard:'Dashboard',
     searchPh:'Search name, API, URL...', loading:'Loading...',
     available:'Available:', blocked:'Blocked:',
     sites:'sites', parses:'parses', lives:'lives',
-    restore:'Restore', block:'Block',
+    restore:'Restore', block:'Block', unnamed:'Unnamed',
     groupOther:'Other', groupRemotePrefix:'Remote: ', groupRemote:'Remote',
     siteType0:'XML site: fetches video data via XML API',
     siteType1:'JSON site (MacCMS): fetches video data via JSON API',
@@ -367,25 +368,27 @@ const _translations = {
     selectAll:'Select all',
     batchBlock:'Batch Block', batchSelected:'selected', batchCancel:'Cancel',
     typePrefix:'Type ',
-    regexTab:'Regex Rules',
+    regexTab:'Regex Rules', regexPatternPh:'Regex pattern (e.g. test|ads)',
+    regexFieldName:'Name', regexFieldApi:'API', regexFieldKey:'Key', regexAdd:'Add', regexTest:'Test',
     regexDelete:'Delete', regexNoRules:'No regex rules. Add a pattern above to auto-block matching sites.',
     regexMatches:' sites would be blocked: ', regexNoMatch:'No matches found', regexError:'Error: ',
     regexTesting:'Testing...',
     footer:'TVBox Config Editor &middot; Blacklisted items are excluded from aggregated output',
   },
   zh: {
+    pageTitle:'TVBox 配置编辑器',
     loginTitle:'配置编辑器', loginSubtitle:'请输入管理令牌',
     invalidToken:'无效的令牌', tokenPh:'管理令牌', login:'登录',
     networkError:'网络错误',
-    headerLabel:'配置编辑器', navAdmin:'管理', navDashboard:'仪表盘',
-    searchPh:'搜索名称、API、URL...', loading:'加载中...',
+    headerLabel:'配置编辑器', headerTitle:'TVBox <span>配置编辑器</span>', navAdmin:'管理', navConfigEditor:'配置编辑', navBuilder:'配置构建器', navDashboard:'仪表盘',
+    searchPh:'搜索名称、接口或地址...', loading:'加载中...',
     available:'可用:', blocked:'已屏蔽:',
     sites:'站点', parses:'解析', lives:'直播',
-    restore:'恢复', block:'屏蔽',
+    restore:'恢复', block:'屏蔽', unnamed:'未命名',
     groupOther:'其他', groupRemotePrefix:'远程: ', groupRemote:'远程源',
     siteType0:'XML 站点：通过 XML 接口获取影视数据',
-    siteType1:'JSON 站点（MacCMS）：通过 JSON API 获取影视数据',
-    siteType3:'JAR 插件：通过 Java 爬虫插件获取数据，需要 spider 包',
+    siteType1:'JSON 站点（MacCMS）：通过 JSON 接口获取影视数据',
+    siteType3:'爬虫插件：通过 Java 爬虫插件获取数据，需要爬虫包',
     siteType4:'远程站点：使用远程配置的站点',
     parseType0:'嗅探解析：通过网页嗅探提取视频地址',
     parseType1:'JSON 解析：直接返回 JSON 格式的视频地址',
@@ -393,11 +396,12 @@ const _translations = {
     parseType3:'聚合解析：合并多个解析接口的结果',
     parseType4:'超级解析：高级复合解析模式',
     liveType0:'直播源：M3U/TXT 格式的频道列表文件',
-    liveType3:'直播插件：通过 JAR/Python 插件获取频道',
+    liveType3:'直播插件：通过爬虫或 Python 插件获取频道',
     selectAll:'全选',
     batchBlock:'批量屏蔽', batchSelected:'已选', batchCancel:'取消',
     typePrefix:'类型 ',
-    regexTab:'正则规则',
+    regexTab:'正则规则', regexPatternPh:'正则表达式（如 测试|广告）',
+    regexFieldName:'名称', regexFieldApi:'接口', regexFieldKey:'标识', regexAdd:'添加', regexTest:'测试',
     regexDelete:'删除', regexNoRules:'暂无正则规则，在上方添加规则可批量自动屏蔽匹配的站点',
     regexMatches:'个站点将被屏蔽：', regexNoMatch:'未匹配到任何站点', regexError:'错误：',
     regexTesting:'测试中...',
@@ -515,7 +519,7 @@ function typeSpan(type, tips) {
   const t = type ?? 0;
   const tipFn = tips[t];
   const tip = tipFn ? tipFn() : _t('typePrefix') + t;
-  return '<span class="item-type t' + t + '">T' + t + '<span class="tooltip">' + tip + '</span></span>';
+  return '<span class="item-type t' + t + '">' + _t('typePrefix') + t + '<span class="tooltip">' + tip + '</span></span>';
 }
 
 function renderSites() {
@@ -601,7 +605,7 @@ function liveRow(l) {
     : '';
   return '<div class="' + cls + '" data-id="' + esc(url) + '" data-type="lives" data-search="' + esc((l.name||'') + ' ' + url) + '">'
     + check
-    + '<span class="item-name">' + esc(l.name || '(unnamed)') + '</span>'
+    + '<span class="item-name">' + esc(l.name || _t('unnamed')) + '</span>'
     + typeSpan(l.type, LIVE_TYPE_TIPS)
     + '<span class="item-api" title="' + esc(url) + '">' + esc(url) + '</span>'
     + '<span class="item-actions">' + btn + '</span>'
@@ -763,7 +767,7 @@ async function loadRegexRules() {
       var qid = rule.id.replace(/"/g, '&quot;');
       return '<div style="display:flex;gap:8px;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;background:var(--surface)">' +
         '<code style="flex:1;font-size:0.85rem;color:var(--text)">' + esc(rule.pattern) + '</code>' +
-        '<span style="font-size:0.75rem;padding:2px 6px;border-radius:4px;background:var(--surface-2);color:var(--text-dim)">' + rule.field + '</span>' +
+        '<span style="font-size:0.75rem;padding:2px 6px;border-radius:4px;background:var(--surface-2);color:var(--text-dim)">' + _t('regexField' + rule.field[0].toUpperCase() + rule.field.slice(1)) + '</span>' +
         '<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" ' + (rule.enabled?'checked':'') + ' onchange="toggleRegexRule(&quot;' + qid + '&quot;,this.checked)"></label>' +
         '<button class="btn sm secondary" onclick="deleteRegexRule(&quot;' + qid + '&quot;)" style="padding:4px 8px;font-size:0.75rem">' + _t('regexDelete') + '</button>' +
       '</div>';

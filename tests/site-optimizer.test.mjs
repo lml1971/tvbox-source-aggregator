@@ -19,10 +19,15 @@ async function importTypeScript(relativePath) {
 
 const {
   optimizeSites,
+  orderSites,
+  saveSiteOrder,
   applySiteOptimization,
   saveSiteOptimizationSnapshot,
 } = await importTypeScript('../src/core/site-optimizer.ts');
 const { adminHtml } = await importTypeScript('../src/core/admin.ts');
+const { configEditorHtml } = await importTypeScript('../src/core/config-editor.ts');
+const { dashboardHtml } = await importTypeScript('../src/core/dashboard.ts');
+const { builderHtml } = await importTypeScript('../src/core/builder-ui.ts');
 
 function site(key, name, extra = {}) {
   return { key, name, type: 1, api: `https://${key}.test/api`, ...extra };
@@ -105,6 +110,68 @@ test('管理台操作使用持久快照立即重算输出，并保留用户选�
   assert.ok(await storage.get('site_optimize_snapshot'));
 });
 
+test('手动排序稳定保留新站点，并在每次聚合和立即应用时沿用', async () => {
+  const sites = [site('video_a', '影视'), site('live_channel', '电视'), site('quark', '夸克资源')];
+  const currentSnapshot = snapshot(sites);
+  const config = { similarDedup: false, similarDedupThreshold: 0.85, preferredKeys: [] };
+  const ordered = optimizeSites(currentSnapshot, config, 'keep', [], ['quark', 'video_a']);
+  assert.deepEqual(ordered.sites.map(item => item.key), ['quark', 'video_a', 'live_channel']);
+  assert.deepEqual(orderSites(sites, ['missing', 'quark']).map(item => item.key), ['quark', 'video_a', 'live_channel']);
+
+  const values = new Map();
+  const storage = {
+    async get(key) { return values.has(key) ? values.get(key) : null; },
+    async put(key, value) { values.set(key, value); },
+    async delete(key) { values.delete(key); },
+    async list(prefix = '') { return [...values.keys()].filter(key => key.startsWith(prefix)); },
+  };
+  await saveSiteOptimizationSnapshot(storage, sites, new Map());
+  await storage.put('merged_config', JSON.stringify({ sites }));
+  await storage.put('cloud_drive_mode', 'keep');
+  await saveSiteOrder(storage, ['quark', 'video_a']);
+  const applied = await applySiteOptimization(storage);
+  assert.equal(applied.after, 3);
+  const merged = JSON.parse(await storage.get('merged_config'));
+  assert.deepEqual(merged.sites.map(item => item.key), ['quark', 'video_a', 'live_channel']);
+});
+
+test('中英文翻译键、界面引用和内联脚本保持一致', () => {
+  const match = adminHtml.match(/const translations = ([\s\S]*?);\n\nfunction t\(/);
+  assert.ok(match);
+  const translations = vm.runInNewContext('(' + match[1] + ')');
+  assert.deepEqual(Object.keys(translations.en).sort(), Object.keys(translations.zh).sort());
+  const usedKeys = [...adminHtml.matchAll(/data-i18n(?:-placeholder|-text)?="([^"]+)"/g)].map(item => item[1]);
+  const dynamicKeys = [...adminHtml.matchAll(/\bt\('([^']+)'\)/g)].map(item => item[1]);
+  for (const key of [...usedKeys, ...dynamicKeys]) {
+    assert.equal(typeof translations.zh[key], 'string', '缺少中文翻译: ' + key);
+  }
+  assert.equal(translations.zh.pageTitle, 'TVBox 聚合源管理台');
+  assert.equal(translations.zh.siteType, '类型');
+  assert.ok(adminHtml.includes("localStorage.getItem('theme')||'light'"));
+  assert.ok(adminHtml.includes('Microsoft YaHei'));
+});
+
+test('配置编辑器、状态页和构建器中文翻译完整且脚本可解析', () => {
+  for (const html of [configEditorHtml, dashboardHtml]) {
+    const match = html.match(/const _?translations = ([\s\S]*?);\n\nfunction _?t\(/);
+    assert.ok(match);
+    const translations = vm.runInNewContext('(' + match[1] + ')');
+    assert.deepEqual(Object.keys(translations.en).sort(), Object.keys(translations.zh).sort());
+    const usedKeys = [...html.matchAll(/data-i18n(?:-placeholder|-text)?="([^"]+)"/g)].map(item => item[1]);
+    const dynamicKeys = [...html.matchAll(/\b(?:t|_t)\('([^']+)'\)/g)].map(item => item[1]);
+    for (const key of [...usedKeys, ...dynamicKeys]) {
+      assert.equal(typeof translations.zh[key], 'string', '缺少中文翻译: ' + key);
+    }
+  }
+  assert.ok(builderHtml.includes('<title>TVBox 配置构建器</title>'));
+  assert.ok(!builderHtml.includes('Config Builder'));
+  assert.ok(!builderHtml.includes('placeholder="Admin Token"'));
+  for (const html of [configEditorHtml, dashboardHtml, builderHtml]) {
+    const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    for (const script of scripts) new vm.Script(script[1]);
+  }
+});
+
 test('管理台包含优化和批量导入界面，脚本可解析且静态元素 ID 不重复', () => {
   assert.match(adminHtml, /id="panelOptimize"/);
   assert.match(adminHtml, /id="batchImportPanel"/);
@@ -115,6 +182,7 @@ test('管理台包含优化和批量导入界面，脚本可解析且静态元�
   assert.match(adminHtml, /id="contentRemoveAds"/);
   assert.match(adminHtml, /id="contentCustomMarquee"/);
   assert.match(adminHtml, /id="siteSelectionList"/);
+  assert.match(adminHtml, /id="siteOrderList"/);
   assert.match(adminHtml, /id="similarGroups"/);
   assert.match(adminHtml, /id="cloudKindGrid"/);
   const scripts = [...adminHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];

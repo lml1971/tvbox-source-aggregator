@@ -6,7 +6,7 @@ export const builderHtml = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TVBox Config Builder</title>
+<title>TVBox 配置构建器</title>
 <style>
 ${sharedStyles}
 
@@ -316,17 +316,17 @@ ${sharedStyles}
 .add-bar.visible{display:flex}
 .add-bar .count{color:var(--green);font-weight:600}
 </style>
-<script>(function(){var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t)})()</script>
+<script>(function(){var t=localStorage.getItem('theme')||'light';document.documentElement.setAttribute('data-theme',t)})()</script>
 </head>
 <body style="opacity:0">
 
 <!-- Login -->
 <div class="login-overlay" id="loginOverlay">
   <div class="login-box">
-    <h2>Config Builder</h2>
+    <h2>配置构建器</h2>
     <p>请输入管理令牌</p>
     <div class="error-msg" id="loginError">无效的令牌</div>
-    <input type="password" id="tokenInput" placeholder="Admin Token" autofocus>
+    <input type="password" id="tokenInput" placeholder="请输入管理令牌" autofocus>
     <button class="btn" style="width:100%" onclick="auth.doLogin()">登录</button>
   </div>
 </div>
@@ -335,12 +335,12 @@ ${sharedStyles}
 <div class="container" id="mainContent" style="display:none">
   <header class="header">
     <div class="header-top">
-      <div class="header-label">Config Builder</div>
+      <div class="header-label">配置构建器</div>
       <div style="display:flex;gap:8px;align-items:center">
         <span id="themeDropdown"></span>
       </div>
     </div>
-    <h1 class="header-title">TVBox <span>Builder</span></h1>
+    <h1 class="header-title">TVBox <span>构建器</span></h1>
     <div class="header-nav">
       <a href="/admin">管理</a>
       <a href="/config-editor">编辑器</a>
@@ -366,7 +366,7 @@ ${sharedStyles}
         原料池
         <span id="poolTotal" style="font-weight:400;color:var(--text-dim);font-size:0.7rem"></span>
       </div>
-      <input class="pool-search" id="poolSearch" placeholder="搜索站点名称、API..." oninput="filterPool()">
+      <input class="pool-search" id="poolSearch" placeholder="搜索站点名称或接口地址..." oninput="filterPool()">
       <!-- Pool tabs -->
       <div class="preset-tabs" id="poolTabs">
         <div class="preset-tab active" data-pool-tab="sites" onclick="switchPoolTab('sites')">站点 <span class="badge" id="poolBadgeSites">0</span></div>

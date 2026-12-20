@@ -20,7 +20,7 @@ import { loadCredentialPolicy } from './core/credential-store';
 import { injectCredentials } from './core/credential-injector';
 import { loadGroupOrder, applyGroupOrder } from './core/group-order';
 import { normalizeUrl } from './core/dedup';
-import { loadCloudDriveMode, loadSimilarDedupConfig, loadSiteSelection, optimizeSites, saveSiteOptimizationSnapshot } from './core/site-optimizer';
+import { loadCloudDriveMode, loadSimilarDedupConfig, loadSiteOrder, loadSiteSelection, optimizeSites, orderSites, saveSiteOptimizationSnapshot } from './core/site-optimizer';
 import { applyContentPreferences, loadContentPreferences } from './core/content-preferences';
 import { optimizeParses } from './core/parse-aggregator';
 import { logger } from './core/logger';
@@ -356,12 +356,13 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
 
   // Step 6.2-6.4: 保存验活后的优化快照，统一应用相似提纯、网盘归类和手动选择
   const siteSnapshot = await saveSiteOptimizationSnapshot(storage, merged.sites || [], siteSpeedMap);
-  const [dedupConfig, cloudMode, excludedSiteKeys] = await Promise.all([
+  const [dedupConfig, cloudMode, excludedSiteKeys, siteOrder] = await Promise.all([
     loadSimilarDedupConfig(storage),
     loadCloudDriveMode(storage),
     loadSiteSelection(storage),
+    loadSiteOrder(storage),
   ]);
-  const optimized = optimizeSites(siteSnapshot, dedupConfig, cloudMode, excludedSiteKeys);
+  const optimized = optimizeSites(siteSnapshot, dedupConfig, cloudMode, excludedSiteKeys, siteOrder);
   merged.sites = optimized.sites;
 
   logger.infoFields('aggregation', 'Step 6.2: similar-name-dedup', {
@@ -530,6 +531,7 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
   if (groupOrderCfg.enabled && merged.sites && merged.sites.length > 0) {
     logger.info('aggregation', 'Step 6.8: Applying custom group order...');
     merged.sites = applyGroupOrder(merged.sites, groupOrderCfg);
+    if (siteOrder.length > 0) merged.sites = orderSites(merged.sites, siteOrder);
   } else {
     logger.info('aggregation', 'Step 6.8: Group order disabled or no rules, skipping');
   }
